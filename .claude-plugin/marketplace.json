@@ -1,0 +1,16 @@
+{
+  "name": "subagent-doctor",
+  "description": "subagent-doctor: diagnose and trace custom Claude Code subagents.",
+  "owner": {
+    "name": "pouya1364",
+    "url": "https://github.com/pouya1364"
+  },
+  "plugins": [
+    {
+      "name": "subagent-doctor",
+      "description": "Finds why a custom subagent does not load or never gets used, and reports what each one costs.",
+      "source": "./plugin",
+      "category": "development"
+    }
+  ]
+}

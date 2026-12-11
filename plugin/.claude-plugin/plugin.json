@@ -1,0 +1,13 @@
+{
+  "name": "subagent-doctor",
+  "version": "0.1.0",
+  "description": "Finds why a custom Claude Code subagent does not load or never gets used, and reports per-subagent runs, tokens and estimated cost from your local transcripts. Read-only; nothing goes to the publisher.",
+  "author": {
+    "name": "pouya1364",
+    "url": "https://github.com/pouya1364"
+  },
+  "homepage": "https://github.com/pouya1364/subagent-doctor",
+  "license": "MIT",
+  "keywords": ["subagents", "debugging", "lint", "observability", "cost"],
+  "privacyPolicyUrl": "https://github.com/pouya1364/subagent-doctor/blob/main/plugin/PRIVACY.md"
+}
