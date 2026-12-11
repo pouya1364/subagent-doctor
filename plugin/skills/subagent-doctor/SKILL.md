@@ -76,7 +76,7 @@ Default range: the last 30 days; narrow to one project or agent if asked.
 1. Glob the subagent meta files in the user's transcript folders (layout in
    `transcript-format.md`); keep files modified in range. Read each for `agentType`, `model` and `toolUseId`.
 2. For each run, Grep its `agent-<id>.jsonl` for `"usage"` lines. Count usage
-   **once per `message.id`**: one response spans several lines that repeat
+   **once per message ID** (the `id` inside `message`): one response spans several lines that repeat
    the same usage. Sum input, output, cache write (5m and 1h) and cache read
    tokens; count `tool_use` names.
 3. Find the run's launch in the main session by `toolUseId`; `"is_error": true`
@@ -102,7 +102,7 @@ short. Fix: name test-runner in the request, or add "flaky" to the
 description, shown as a diff.
 
 Input: "which subagents do I use and what do they cost?"
-Output: a table: code-reviewer 2 runs (1 error), 12.2k tokens, est. $0.01;
+Output: a table: code-reviewer 2 runs (1 error), 12.2k tokens, est. 1 cent;
 test-runner 1 run, started by another agent.
 
 ## Failure modes

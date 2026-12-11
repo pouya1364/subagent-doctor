@@ -48,15 +48,15 @@ runs are undercounted.
 ## Subagent file
 
 Every line has `isSidechain: true` and `agentId`. The first `user` line is the
-prompt Claude wrote. `assistant` lines carry `message.model`,
-`message.usage` and `tool_use` blocks.
+prompt Claude wrote. `assistant` lines carry a `message` object with `model`,
+`usage` and `id`, and `tool_use` blocks.
 
 **One API response is split over several lines** (one per content block), each
-repeating the same `message.id` and the same `usage`. Sum usage once per
-`message.id`, or totals come out two to four times too high.
+repeating the same message ID and the same `usage`. Sum usage once per
+message ID, or totals come out two to four times too high.
 
 `usage`: `input_tokens`, `output_tokens`, `cache_creation_input_tokens`
-(split in `cache_creation.ephemeral_5m_input_tokens` / `ephemeral_1h_input_tokens`),
+(split by cache lifetime inside `cache_creation`: `ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens`),
 `cache_read_input_tokens`.
 
 ## Meta file
@@ -82,6 +82,6 @@ wins, since agents can be added mid-session.
 ## Human prompts
 
 `type: "user"`, not `isMeta`, not `isCompactSummary`, not sidechain,
-`origin.kind` absent or `"human"`, no `tool_result` blocks, and not a slash
+`kind` inside `origin` absent or `"human"`, no `tool_result` blocks, and not a slash
 command echo, an interruption notice or a task notification. Ignore injected
 system reminder, editor and browser blocks inside the text.

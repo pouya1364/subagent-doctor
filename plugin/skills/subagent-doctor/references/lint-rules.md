@@ -14,10 +14,10 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 | `yaml-duplicate-key` | error | Strict YAML rejects repeated keys. | keep one copy of the key |
 | `yaml-unclosed-quote` | error | An opening quote that never closes is invalid YAML. | close the quote, or remove it |
 | `yaml-after-quote` | error | Text after a closing quote is invalid YAML. | move the text inside the quotes |
-| `yaml-unclosed-flow` | error | An unclosed `[` or `{` is invalid YAML. | close the bracket, or write the list as 'a, b' |
-| `yaml-reserved` | warn | Values starting with `@`, `` ` ``, `%`, `*`, `- ` are rejected by strict YAML; Claude Code may or may not recover. | wrap the whole value in double quotes |
-| `yaml-anchor-tag` | warn | Values starting with `&` or `!` are read as anchors/tags, not text. | wrap the whole value in double quotes |
-| `yaml-comment` | warn | ` #` starts a comment, so the rest of the value is dropped. | wrap the whole value in double quotes so # is kept |
+| `yaml-unclosed-flow` | error | An unclosed square or curly bracket is invalid YAML. | close the bracket, or write the list as plain comma-separated words |
+| `yaml-reserved` | warn | Values starting with an at sign, a backtick, a percent sign, an asterisk, or a dash and space are rejected by strict YAML; Claude Code may or may not recover. | wrap the whole value in double quotes |
+| `yaml-anchor-tag` | warn | Values starting with an ampersand or an exclamation mark are read as YAML anchors or tags, not text. | wrap the whole value in double quotes |
+| `yaml-comment` | warn | A space followed by a hash sign starts a comment, so the rest of the value is dropped. | wrap the whole value in double quotes so the hash sign is kept |
 | `yaml-colon` | warn | Strict YAML rejects an unquoted `: ` in a value. Claude Code 2.1 was seen loading such a file with the full description; other tools and older versions may not. | wrap the whole value in double quotes |
 | `missing-name` | error | No `name:` means the file is treated as documentation. | add name: your-agent-name |
 | `bad-name` | error | Names starting with `-`, containing `:` or over 256 chars are skipped. | use a name without ':' that does not start with '-', at most 256 chars |
@@ -26,7 +26,7 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 | `duplicate-name` | error | Two files in the same folder with one name: only one loads. | rename one agent; only one of them loads |
 | `shadowed` | info | Same name at two levels: the higher-precedence one wins (see subagent-spec.md). | rename one if you want both; otherwise this is expected |
 | `missing-description` | error | No `description:` means the file is skipped. | add description: Use when ... (one line) |
-| `description-multiline` | warn | Folded, literal or continued descriptions parse in full YAML but basic frontmatter parsers and older versions drop or cut them. | put the description on one line, in double quotes if it has ': ' or '#' |
+| `description-multiline` | warn | Folded, literal or continued descriptions parse in full YAML but basic frontmatter parsers and older versions drop or cut them. | put the description on one line, in double quotes if it has a colon and space or a hash sign |
 | `description-length` | warn | Under 30 chars gives routing nothing to match; over 500 dilutes it. | keep the description between 30 and 500 characters |
 | `description-no-trigger` | warn | Claude routes on the description. Without 'use when/proactively' and concrete tasks it rarely delegates. | start with 'Use when ...' or 'Use proactively after ...' and name concrete tasks |
 | `similar-description` | warn | Two agents with overlapping descriptions compete for the same requests. | make each description name tasks the other does not cover |
