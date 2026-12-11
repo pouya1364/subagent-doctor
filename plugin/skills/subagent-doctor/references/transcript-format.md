@@ -6,14 +6,16 @@ broken lines are skipped.
 
 ## Files
 
-```
-~/.claude/projects/<encoded-cwd>/<session>.jsonl                    main session
-~/.claude/projects/<encoded-cwd>/<session>/subagents/agent-<id>.jsonl   one per subagent run
-~/.claude/projects/<encoded-cwd>/<session>/subagents/agent-<id>.meta.json
-```
+Claude Code keeps one transcript folder per working directory, inside the
+projects folder of its folder in the user's home folder. The transcript
+folder's name is the working directory with every non-alphanumeric character
+replaced by `-`. In it:
 
-`<encoded-cwd>`: the working directory with every non-alphanumeric character
-replaced by `-`.
+| file | holds |
+|---|---|
+| `<session>.jsonl` | the main session |
+| `<session>/subagents/agent-<id>.jsonl` | one subagent run |
+| `<session>/subagents/agent-<id>.meta.json` | that run's summary |
 
 ## Launch (main session, `assistant` line)
 
@@ -28,11 +30,12 @@ Older transcripts use `"name":"Task"`. No `subagent_type` means general-purpose.
 
 `toolUseResult` on the same line:
 
-- background: `{"isAsync":true,"status":"async_launched","agentId":"a0bb..","resolvedModel":"..","outputFile":".."}`;
-  completion comes later as a `<task-notification>` user message with
-  `<tool-use-id>` and `<status>completed</status>`.
-- foreground: `{"status":"completed","agentId":"..","agentType":"..","totalTokens":28213,
-  "totalDurationMs":27237,"totalToolUseCount":2,"usage":{..},"toolsUsed":[..],"resolvedModel":".."}`.
+- background: `"status":"async_launched"` with an `agentId`; completion comes
+  later as a task notification user message with the tool use ID and
+  status `completed`.
+- foreground: `"status":"completed"` with `agentId`, `agentType`,
+  `totalTokens`, `totalDurationMs`, `totalToolUseCount`, `usage`, `toolsUsed`
+  and `resolvedModel`.
 - failure: the `tool_result` block has `"is_error": true`.
 
 `totalTokens` and `usage` here describe the **last** API call only (input +
@@ -68,13 +71,9 @@ subagent) have a `toolUseId` that is not in the main session.
 
 ## Which agents were loaded
 
-The main session records the list Claude saw, in a system reminder:
-
-```
-Available agent types for the Agent tool:
-- code-reviewer: Use proactively after code changes ... (Tools: ...)
-- test-runner: Use when tests fail ...
-```
+The main session records the list Claude saw, in a system reminder that
+starts `Available agent types for the Agent tool:`, one `- name: description`
+line per agent.
 
 This is ground truth for "did my agent load in that session": if the name is
 missing there, it did not load (or was overridden). The last list in a session
@@ -83,7 +82,6 @@ wins, since agents can be added mid-session.
 ## Human prompts
 
 `type: "user"`, not `isMeta`, not `isCompactSummary`, not sidechain,
-`origin.kind` absent or `"human"`, no `tool_result` blocks, and text not
-starting with `<command-`, `<local-command`, `[Request interrupted` or
-`<task-notification>`. Injected `<system-reminder>`, `<ide_...>` and
-`<browser_instruction>` blocks are stripped.
+`origin.kind` absent or `"human"`, no `tool_result` blocks, and not a slash
+command echo, an interruption notice or a task notification. Ignore injected
+system reminder, editor and browser blocks inside the text.

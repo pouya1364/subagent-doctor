@@ -14,8 +14,8 @@ A file is **skipped** when it has no `name` (treated as documentation), a
 `description`, or YAML that does not parse.
 
 Observed: Claude Code 2.1 loaded a file whose description held an unquoted
-`: ` (strict YAML rejects it) with the full description intact. The linter
-therefore treats such value-quoting issues as warnings, not errors.
+`: ` (strict YAML rejects it) with the full description intact. Such
+value-quoting issues are therefore warnings, not errors.
 
 ## Fields
 
@@ -23,70 +23,60 @@ therefore treats such value-quoting issues as warnings, not errors.
 |---|---|
 | `name` | unique, at most 256 chars, no `:`, not starting with `-`. Filename need not match. |
 | `description` | when Claude should delegate to it |
-| `tools` | comma-separated string or YAML list; omitted = inherit all tools available to subagents. If none resolves, the agent usually fails to launch. `Agent(a, b)` limits spawnable types (main-thread only). |
+| `tools` | comma-separated string or YAML list; omitted = inherit all tools available to subagents. If none resolves, the agent usually fails to launch. |
 | `disallowedTools` | same format; removed from the inherited or listed set |
 | `model` | `sonnet`, `opus`, `haiku`, `fable`, `inherit`, or a full model ID |
-| `permissionMode` | `default`, `acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`, `plan`, `manual` |
 | `maxTurns` | integer |
 | `autoCompactWindow` | integer, 100000 or more (2.1.296+) |
 | `skills` | list of skill names preloaded at start |
-| `mcpServers` | list of server names or inline definitions |
-| `hooks` | lifecycle hooks (`Stop` becomes `SubagentStop`) |
 | `memory` | `user`, `project`, `local` |
 | `background` | `true` |
-| `omitClaudeMd` | `true` (2.1.271+) |
 | `effort` | `low`, `medium`, `high`, `xhigh`, `max` |
 | `isolation` | `worktree` |
 | `color` | `red`, `blue`, `green`, `yellow`, `purple`, `orange`, `pink`, `cyan` |
-| `initialPrompt` | first user turn when run as the main session |
 | `experimental` | map; `cacheTtl` (`5m`, `1h`) |
 
-Plugin agents ignore `permissionMode`, `mcpServers`, `hooks`, `initialPrompt`.
+Claude Code also accepts a few fields for access rules, connected servers,
+lifecycle events and the first prompt; the Claude Code docs list their
+values. Plugin agents ignore those four.
 
 ## Tool names
 
 Agent, Artifact, AskUserQuestion, Bash, CronCreate, CronDelete, CronList, Edit,
 EndConversation, EnterPlanMode, EnterWorktree, ExitPlanMode, ExitWorktree, Glob,
-Grep, ListAgents, ListMcpResourcesTool, ListPlugins, ListSkills, LSP, Monitor,
-NotebookEdit, PowerShell, propose_skills, PushNotification, Read,
-ReadMcpResourceTool, RemoteTrigger, REPL, ReportFindings, ScheduleWakeup,
-SearchPlugins, SearchSkills, SendFeedback, SendMessage, SendUserFile,
-ShareOnboardingGuide, Skill, SubagentHandback, SuggestPluginInstall,
-SuggestSkills, TaskCreate, TaskGet, TaskList, TaskStop, TaskUpdate, TodoWrite,
-ToolSearch, WaitForMcpServers, WebFetch, WebSearch, Workflow, Write; plus
-`mcp__<server>__<tool>`. `TaskOutput` was removed in 2.1.277; `Task` is the
-old name of `Agent`.
+Grep, ListAgents, ListPlugins, ListSkills, LSP, Monitor, NotebookEdit,
+PowerShell, propose_skills, PushNotification, Read, RemoteTrigger, REPL,
+ReportFindings, ScheduleWakeup, SearchPlugins, SearchSkills, SendFeedback,
+SendMessage, SendUserFile, ShareOnboardingGuide, Skill, SubagentHandback,
+SuggestPluginInstall, SuggestSkills, TaskCreate, TaskGet, TaskList, TaskStop,
+TaskUpdate, TodoWrite, ToolSearch, WebFetch, WebSearch, Workflow, Write; plus
+tools from connected servers, whose names start with the server's prefix.
+`TaskOutput` was removed in 2.1.277; `Task` is the old name of `Agent`.
 
 Never given to subagents, even if listed: AskUserQuestion, EndConversation,
-EnterPlanMode, ExitPlanMode (unless `permissionMode: plan`), propose_skills,
-ScheduleWakeup, WaitForMcpServers, Workflow; Agent at the depth limit.
+EnterPlanMode, ExitPlanMode (unless the agent runs in plan mode),
+propose_skills, ScheduleWakeup, Workflow; Agent at the depth limit.
 
 ## Locations and precedence (highest first)
 
-1. Managed settings `.claude/agents/`
-2. `--agents` CLI flag (JSON, session only)
-3. Project `.claude/agents/`, found walking up from the working directory to
-   the repo root; nearest wins. `--add-dir` folders also load theirs.
-4. User `~/.claude/agents/`
-5. Plugin `agents/` (named `plugin:name`)
+1. Agents set by the organization's administrator
+2. Agents passed for one session when Claude Code starts
+3. The project's agents folder, found walking up from the working directory
+   to the repo root; nearest wins. Extra folders added to a session also load
+   theirs.
+4. The user's own agents folder, in their home folder
+5. Plugin agents (named `plugin:name`)
 
 Project and user folders are scanned recursively; subfolders do not change
 identity. The same name at a higher level wins.
 
 ## Reloading
 
-Project and user folders are watched; edits apply within seconds. `--add-dir`
-folders and sessions started with `--disable-slash-commands` need a restart.
-The quickstart still says to restart if a new agent is not found.
+Project and user folders are watched; edits apply within seconds. Agents in
+extra folders added to a session need a restart. The quickstart still says to
+restart if a new agent is not found.
 
 ## Nesting
 
-A subagent can start subagents up to three levels below the main session
-(`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, `"1"` disables). It needs the Agent
-tool to do so.
-
-## Explicit invocation
-
-"Use the test-runner subagent to ...", `@agent-<name>` (plugin:
-`@agent-plugin:name`), `claude --agent <name>`, or `"agent"` in project
-settings for the whole session.
+A subagent can start subagents up to three levels below the main session, and
+only if it has the Agent tool.
