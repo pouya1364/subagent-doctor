@@ -1,8 +1,6 @@
 # Lint rules
 
-`lint_agents.py` checks each agent file against these rules. **error** = Claude Code skips the file or the agent cannot launch; **warn** = loads, but likely not as intended; **info** = allowed, mentioned for clarity.
-
-Source of truth for the fix text: `FIX` in `scripts/lint_agents.py` (a test keeps this page in step).
+Check each agent file against these rules. **error** = Claude Code skips the file or the agent cannot launch; **warn** = loads, but likely not as intended; **info** = allowed, mentioned for clarity.
 
 | rule | severity | why | fix |
 |---|---|---|---|

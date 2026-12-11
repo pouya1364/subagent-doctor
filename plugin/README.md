@@ -9,7 +9,8 @@ Diagnoses custom Claude Code subagents. Ask Claude:
 - "which subagents do I use and what do they cost": runs, errors, tokens,
   tools, time and estimated cost per subagent, from your local transcripts.
 
-Read-only unless you approve a diff. Python 3.9+, standard library only.
+Read-only unless you approve a diff. No code: Claude does the checks with its
+own file tools.
 Nothing goes to the publisher; see [PRIVACY.md](PRIVACY.md).
 
 MIT license.

@@ -14,14 +14,15 @@ A Claude Code plugin for custom subagents. It answers three questions:
    runs, and requests Claude handled itself that an agent's description
    matched.
 
-Python 3.9+, standard library only. Read-only unless you approve a diff.
+The plugin (`plugin/`) is instructions only: Claude does the checks with its
+own Read, Glob and Grep tools. Read-only unless you approve a diff.
 
 ## Privacy
 
-The scripts run locally and make no network requests. Nothing goes to the
-publisher. Their report, which can quote your prompts and agent descriptions,
-enters your normal Claude Code conversation like any command output. Secrets
-in the report are replaced with `[REDACTED]`. Details: [PRIVACY.md](plugin/PRIVACY.md).
+Nothing goes to the publisher. What Claude reads, which can include your
+prompts and agent descriptions, enters your normal Claude Code conversation
+like any file it reads. Claude is told to write `[REDACTED]` instead of
+quoting secrets. Details: [PRIVACY.md](plugin/PRIVACY.md).
 
 ## Install
 
@@ -33,15 +34,20 @@ in the report are replaced with `[REDACTED]`. Details: [PRIVACY.md](plugin/PRIVA
 Then ask Claude: "my subagent isn't showing up", "why didn't Claude use my
 reviewer agent", or "which subagents do I use and what do they cost".
 
-The scripts also run on their own:
+## Command-line version
+
+`cli/` holds a standalone version of the same checks as Python scripts
+(3.9+, standard library only). It is not part of the plugin; clone the repo
+to use it. It gives exact token totals over any number of runs, and redacts
+secrets in its output.
 
 ```
-python3 plugin/skills/subagent-doctor/scripts/lint_agents.py [--dirs DIR ...] [--plugins] [--json]
-python3 plugin/skills/subagent-doctor/scripts/why_not.py --agent NAME [--prompt "..."] [--session ID]
-python3 plugin/skills/subagent-doctor/scripts/trace_agents.py [--since 30d] [--project TEXT] [--agent NAME] [--json]
+python3 cli/lint_agents.py [--dirs DIR ...] [--plugins] [--json]
+python3 cli/why_not.py --agent NAME [--prompt "..."] [--session ID]
+python3 cli/trace_agents.py [--since 30d] [--project TEXT] [--agent NAME] [--json]
 ```
 
-## Sample output
+## Sample output (CLI)
 
 From the synthetic test fixtures in `tests/fixtures/`:
 

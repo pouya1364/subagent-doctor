@@ -2,7 +2,7 @@
 
 Source: the Claude Code docs, sub-agents page and tools reference, read on
 2026-12-11 against Claude Code 2.1.x. The spec changes between releases; update
-this page and the constants at the top of `scripts/lint_agents.py` together.
+this page and `lint-rules.md` together.
 
 ## File
 

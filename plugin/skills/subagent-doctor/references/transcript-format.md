@@ -39,8 +39,8 @@ Older transcripts use `"name":"Task"`. No `subagent_type` means general-purpose.
 cache + output of the final turn: the context size at the end), not the run's
 total. Verified: 2 + 6178 + 16896 + 41334 = 64410. `totalToolUseCount` and
 `totalDurationMs` do cover the whole run and match the subagent file. When the
-subagent file is missing (older versions), subagent-doctor falls back to this
-summary, so those runs are undercounted.
+subagent file is missing (older versions), use this summary and say those
+runs are undercounted.
 
 ## Subagent file
 

@@ -17,7 +17,7 @@ import lint_agents  # noqa: E402
 from redact import redact  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PRICES = os.path.join(HERE, "..", "references", "prices.json")
+PRICES = os.path.join(HERE, "..", "plugin", "skills", "subagent-doctor", "references", "prices.json")
 NOT_PROMPT = ("<command-", "<local-command", "[Request interrupted", "<task-notification>", "Base directory for this skill")
 WRAPPERS = re.compile(r"<(system-reminder|ide_[a-z_]+|browser_instruction)\b.*?</\1>", re.S)
 AGENT_LIST = "Available agent types for the Agent tool:"
