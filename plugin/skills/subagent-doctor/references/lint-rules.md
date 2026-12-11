@@ -21,28 +21,28 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 | `yaml-colon` | warn | Strict YAML rejects an unquoted `: ` in a value. Claude Code 2.1 was seen loading such a file with the full description; other tools and older versions may not. | wrap the whole value in double quotes |
 | `missing-name` | error | No `name:` means the file is treated as documentation. | add name: your-agent-name |
 | `bad-name` | error | Names starting with `-`, containing `:` or over 256 chars are skipped. | use a name without ':' that does not start with '-', at most 256 chars |
-| `name-style` | info | Allowed, but lowercase-kebab-case is the convention and easier to type. | use lowercase words joined by hyphens, e.g. code-reviewer |
-| `name-filename` | info | Allowed: `name:` decides identity. Mentioned because people look for the file by name. | rename the file to <name>.md so it is easy to find (optional) |
+| `name-style` | info | Allowed, but lowercase-kebab-case is the convention and easier to type. | use lowercase words joined by hyphens, for example code-reviewer |
+| `name-filename` | info | Allowed: `name:` decides identity. Mentioned because people look for the file by name. | rename the file after the agent's name so it is easy to find (optional) |
 | `duplicate-name` | error | Two files in the same folder with one name: only one loads. | rename one agent; only one of them loads |
-| `shadowed` | info | Same name at two levels: the higher-precedence one wins (see subagent-spec.md). | rename one if you want both; otherwise this is expected |
+| `shadowed` | info | Same name at two levels: the higher-precedence one wins (see the subagent spec). | rename one if you want both; otherwise this is expected |
 | `missing-description` | error | No `description:` means the file is skipped. | add description: Use when ... (one line) |
 | `description-multiline` | warn | Folded, literal or continued descriptions parse in full YAML but basic frontmatter parsers and older versions drop or cut them. | put the description on one line, in double quotes if it has a colon and space or a hash sign |
 | `description-length` | warn | Under 30 chars gives routing nothing to match; over 500 dilutes it. | keep the description between 30 and 500 characters |
-| `description-no-trigger` | warn | Claude routes on the description. Without 'use when/proactively' and concrete tasks it rarely delegates. | start with 'Use when ...' or 'Use proactively after ...' and name concrete tasks |
+| `description-no-trigger` | warn | Claude routes on the description. Without 'use when' or 'use proactively' and concrete tasks it rarely delegates. | start with 'Use when ...' or 'Use proactively after ...' and name concrete tasks |
 | `similar-description` | warn | Two agents with overlapping descriptions compete for the same requests. | make each description name tasks the other does not cover |
 | `unknown-field` | warn | Unrecognized fields are silently ignored, often a typo such as `descripton`. | fix the spelling; unknown fields are silently ignored |
-| `unknown-tool` | warn | An unknown tool name gives the agent nothing. | use a name from the tools list in subagent-spec.md |
+| `unknown-tool` | warn | An unknown tool name gives the agent nothing. | use a name from the tools list in the subagent spec |
 | `legacy-tool` | warn | Old name (Task, MultiEdit, LS, NotebookRead, TaskOutput). | use the current tool name |
 | `no-valid-tools` | error | If no entry in `tools` resolves, the subagent usually fails to launch. | list at least one real tool, or remove tools: to inherit all |
 | `tool-unavailable` | info | Subagents never get AskUserQuestion, plan-mode tools, ScheduleWakeup and a few others. | remove it; subagents never get this tool |
-| `bad-model` | warn | Valid: sonnet, opus, haiku, fable, inherit or a full claude-... ID. | use sonnet, opus, haiku, fable, inherit or a full claude-... model ID |
+| `bad-model` | warn | Valid: sonnet, opus, haiku, fable, inherit or a full Claude model ID. | use sonnet, opus, haiku, fable, inherit or a full Claude model ID |
 | `bad-color` | warn | Valid: red, blue, green, yellow, purple, orange, pink, cyan. | use red, blue, green, yellow, purple, orange, pink or cyan |
 | `bad-value` | warn | Fields such as effort, memory and isolation take fixed values. | use one of the listed values |
-| `plugin-ignored` | warn | Plugin agents ignore four fields that other agents may set (see subagent-spec.md). | remove it; plugin agents ignore this field |
+| `plugin-ignored` | warn | Plugin agents ignore four fields that other agents may set (see the subagent spec). | remove it; plugin agents ignore this field |
 | `empty-body` | warn | The body is the agent's system prompt; empty means generic behavior. | write the agent's instructions below the frontmatter |
 | `body-too-long` | warn | Over 300 lines costs tokens on every launch. | move reference material out; keep instructions under 300 lines |
 | `no-scope` | info | Heuristic: no sentence stating what the agent does or must not do. | say what the agent does and what it must not do |
 | `no-stop` | info | Heuristic: no instruction on when to stop or what to return. | say when to stop and what to return to the main session |
 | `spawn-without-agent` | warn | Subagents can start subagents (up to 3 levels deep) only if they have the Agent tool. | add Agent to tools, or drop the spawning instructions |
 
-Thresholds: description 30-500 chars; body 300 lines; similar descriptions at word-set cosine >= 0.5.
+Thresholds: description 30-500 chars; body 300 lines; similar descriptions at word-set cosine of 0.5 or more.

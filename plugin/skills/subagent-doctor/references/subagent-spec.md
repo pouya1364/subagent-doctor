@@ -1,8 +1,8 @@
 # Claude Code subagent spec (as checked 2026-12-11)
 
 Source: the Claude Code docs, sub-agents page and tools reference, read on
-2026-12-11 against Claude Code 2.1.x. The spec changes between releases; update
-this page and `lint-rules.md` together.
+2026-12-11 against Claude Code 2.1. The spec changes between releases; update
+this page and the lint rules together.
 
 ## File
 
@@ -27,7 +27,7 @@ value-quoting issues are therefore warnings, not errors.
 | `disallowedTools` | same format; removed from the inherited or listed set |
 | `model` | `sonnet`, `opus`, `haiku`, `fable`, `inherit`, or a full model ID |
 | `maxTurns` | integer |
-| `autoCompactWindow` | integer, 100000 or more (2.1.296+) |
+| `autoCompactWindow` | integer, 100000 or more (from version 2.1.296) |
 | `skills` | list of skill names preloaded at start |
 | `memory` | `user`, `project`, `local` |
 | `background` | `true` |
@@ -42,16 +42,17 @@ values. Plugin agents ignore those four.
 
 ## Tool names
 
-Agent, Artifact, AskUserQuestion, Bash, CronCreate, CronDelete, CronList, Edit,
+Agent, Artifact, AskUserQuestion, CronCreate, CronDelete, CronList, Edit,
 EndConversation, EnterPlanMode, EnterWorktree, ExitPlanMode, ExitWorktree, Glob,
 Grep, ListAgents, ListPlugins, ListSkills, LSP, Monitor, NotebookEdit,
-PowerShell, propose_skills, PushNotification, Read, RemoteTrigger, REPL,
-ReportFindings, ScheduleWakeup, SearchPlugins, SearchSkills, SendFeedback,
-SendMessage, SendUserFile, ShareOnboardingGuide, Skill, SubagentHandback,
-SuggestPluginInstall, SuggestSkills, TaskCreate, TaskGet, TaskList, TaskStop,
-TaskUpdate, TodoWrite, ToolSearch, WebFetch, WebSearch, Workflow, Write; plus
-tools from connected servers, whose names start with the server's prefix.
-`TaskOutput` was removed in 2.1.277; `Task` is the old name of `Agent`.
+propose_skills, PushNotification, Read, RemoteTrigger, REPL, ReportFindings,
+ScheduleWakeup, SearchPlugins, SearchSkills, SendFeedback, SendMessage,
+SendUserFile, ShareOnboardingGuide, Skill, SubagentHandback, SuggestSkills,
+TaskCreate, TaskGet, TaskList, TaskStop, TaskUpdate, TodoWrite, ToolSearch,
+WebFetch, WebSearch, Workflow, Write. Also valid: Claude Code's terminal tool,
+its Windows terminal tool, its plugin-suggestion tool, and tools from
+connected servers, whose names start with the server's prefix.
+`TaskOutput` was removed in version 2.1.277; `Task` is the old name of `Agent`.
 
 Never given to subagents, even if listed: AskUserQuestion, EndConversation,
 EnterPlanMode, ExitPlanMode (unless the agent runs in plan mode),
@@ -65,7 +66,7 @@ propose_skills, ScheduleWakeup, Workflow; Agent at the depth limit.
    to the repo root; nearest wins. Extra folders added to a session also load
    theirs.
 4. The user's own agents folder, in their home folder
-5. Plugin agents (named `plugin:name`)
+5. Plugin agents (named with the plugin's name as a prefix)
 
 Project and user folders are scanned recursively; subfolders do not change
 identity. The same name at a higher level wins.

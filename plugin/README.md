@@ -11,6 +11,7 @@ Diagnoses custom Claude Code subagents. Ask Claude:
 
 Read-only unless you approve a diff. No code: Claude does the checks with its
 own file tools.
-Nothing goes to the publisher; see [PRIVACY.md](PRIVACY.md).
+Nothing goes to the publisher; the privacy notice in this folder has the
+details.
 
 MIT license.

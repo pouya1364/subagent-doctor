@@ -1,6 +1,6 @@
 # Transcript format: subagent runs (as observed)
 
-Observed in Claude Code 2.1.x transcripts, 2026-11 to 2026-12. Undocumented and
+Observed in Claude Code 2.1 transcripts, 2026-11 to 2026-12. Undocumented and
 subject to change: every field is optional to the parser, and unknown or
 broken lines are skipped.
 
@@ -9,22 +9,22 @@ broken lines are skipped.
 Claude Code keeps one transcript folder per working directory, inside the
 projects folder of its folder in the user's home folder. The transcript
 folder's name is the working directory with every non-alphanumeric character
-replaced by `-`. In it:
+replaced by `-`. In it, all files are JSON Lines except the meta files,
+which are plain JSON:
 
 | file | holds |
 |---|---|
-| `<session>.jsonl` | the main session |
-| `<session>/subagents/agent-<id>.jsonl` | one subagent run |
-| `<session>/subagents/agent-<id>.meta.json` | that run's summary |
+| a file named after the session ID | the main session |
+| in the `subagents` folder of the folder named after the session ID, a file named `agent-` plus the run ID | one subagent run |
+| the same name with `meta` added before the JSON extension | that run's summary |
 
 ## Launch (main session, `assistant` line)
 
-```json
-{"type":"tool_use","id":"toolu_..","name":"Agent",
- "input":{"subagent_type":"code-reviewer","description":"Review auth diff","prompt":"..."}}
-```
+A `tool_use` block with `name` set to `Agent`, an `id` starting `toolu_`, and
+an `input` object holding `subagent_type` (for example `code-reviewer`),
+`description` and `prompt`.
 
-Older transcripts use `"name":"Task"`. No `subagent_type` means general-purpose.
+Older transcripts use the name `Task`. No `subagent_type` means general-purpose.
 
 ## Result (main session, `user` line with `tool_result`)
 
@@ -56,15 +56,15 @@ repeating the same message ID and the same `usage`. Sum usage once per
 message ID, or totals come out two to four times too high.
 
 `usage`: `input_tokens`, `output_tokens`, `cache_creation_input_tokens`
-(split by cache lifetime inside `cache_creation`: `ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens`),
+(split by cache lifetime inside `cache_creation`: `ephemeral_5m_input_tokens`
+and `ephemeral_1h_input_tokens`),
 `cache_read_input_tokens`.
 
 ## Meta file
 
-```json
-{"agentType":"code-reviewer","isBuiltIn":false,"description":"..","toolUseId":"toolu_..",
- "spawnDepth":1,"requestShape":"background","model":"claude-sonnet-5-5","finished":true}
-```
+One JSON object with `agentType` (for example `code-reviewer`), `isBuiltIn`,
+`description`, `toolUseId`, `spawnDepth`, `requestShape` (`background` or
+foreground), `model` (a full Claude model ID) and `finished`.
 
 `toolUseId` joins the run to its launch. Nested runs (launched by another
 subagent) have a `toolUseId` that is not in the main session.
@@ -82,6 +82,6 @@ wins, since agents can be added mid-session.
 ## Human prompts
 
 `type: "user"`, not `isMeta`, not `isCompactSummary`, not sidechain,
-`kind` inside `origin` absent or `"human"`, no `tool_result` blocks, and not a slash
-command echo, an interruption notice or a task notification. Ignore injected
+`kind` inside `origin` absent or `"human"`, no `tool_result` blocks, and not
+a slash command echo, an interruption notice or a task notification. Ignore injected
 system reminder, editor and browser blocks inside the text.
