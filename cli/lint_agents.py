@@ -52,7 +52,7 @@ STOP = re.compile(r"(?i)\breturn\b|\breport (back|to)\b|\bwhen (you are |you're 
                   r"\bhand ?back\b|\bsummar|\bfinal (answer|report|message|output)|\boutput format\b|\brespond with\b|"
                   r"\byour (reply|response|report)\b")
 SPAWNS = re.compile(r"(?i)\b(spawn|launch|dispatch|delegate to|hand off to|start)\s+(an?\s+|another\s+|the\s+)?"
-                    r"([\w-]+\s+)?(sub-?agents?|agents?)\b|\bAgent tool\b")
+                    r"([\w-]+\s+)?(sub-?agents?|agents?)\b|\b(use|call|with|via|through) the Agent tool\b(?!['’])")
 
 FIX = {  # rule -> one-line fix (same text as references/lint-rules.md)
     "bom": "save the file as UTF-8 without BOM",

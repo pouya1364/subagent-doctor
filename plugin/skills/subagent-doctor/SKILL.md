@@ -125,8 +125,10 @@ Then offer savings, only where the numbers support them:
   reading and searching tools. Work out the cost of the same tokens on the
   next smaller model. Reading can still be hard work, so suggest a trial and a
   comparison, never a sure win.
-- **Unused**: an agent older than the range with no runs in it. Offer the "Not
-  used" check before suggesting removal.
+- **Unused**: an agent older than the range with no runs in it, and at least
+  10 sessions in its project (for a user agent, in all projects). With fewer,
+  say there is too little data. Offer the "Not used" check before suggesting
+  removal.
 - **Preloaded skills**: the agent's `skills` field adds each full skill to
   every launch. Over about 2,000 tokens, suggest dropping those it rarely needs.
 - **Failed runs**: tokens spent on runs with an error in the run problems.

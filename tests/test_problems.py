@@ -82,6 +82,10 @@ class ProblemsTest(Tmp):
         varied = [x for i in range(3) for x in (call(i, command="make %d" % i), fail(i, "exit 2"))]
         self.assertEqual(self.rules(PROMPT, *varied, GOOD), [])
 
+    def test_tool_the_session_lacks_is_not_blamed_on_the_agent_file(self):
+        text = "Error: No such tool available: Grep. Grep is not available in this session"
+        self.assertEqual(self.rules(PROMPT, call(1, "Grep"), fail(1, text), GOOD), ["tool-not-in-session"])
+
     def test_reports(self):
         self.assertEqual(self.rules(PROMPT, call(1)), ["empty-report"])
         self.assertEqual(self.rules(PROMPT, call(1), status="unknown"), [])  # may still be running
@@ -152,6 +156,19 @@ class BlockedTest(Tmp):
         self.assertEqual([i["group"] for i in items], sorted((i["group"] for i in items), key=checkup.ORDER.index))
         self.assertTrue(any(i["agent"] == "code-reviewer" and i["what"].startswith("launch-failed") for i in items))
 
+    def test_unused_needs_enough_sessions_in_the_agents_project(self):
+        self.write("proj/.claude/agents/idle.md", "---\nname: idle\ndescription: Use when testing idle agents in a project\n---\nOnly read. Return a list.")
+        dirs = [("project", os.path.join(self.cwd, ".claude", "agents"))]
+
+        def unused(n, cwd):
+            for i in range(n):
+                self.write("logs/p/%s%d.jsonl" % (os.path.basename(cwd), i), {"type": "user", "cwd": cwd})
+            items = checkup.checkup(os.path.join(self.tmp, "logs"), dirs=dirs)["items"]
+            return [i["what"] for i in items if i["what"].startswith("unused")]
+        self.assertEqual(unused(9, self.cwd), [])
+        self.assertEqual(unused(12, self.cwd + "-other"), [])
+        self.assertEqual(unused(10, self.cwd), ["unused: no runs in 10 sessions"])
+
     def test_disabled_plugins_are_ignored(self):
         for name in ("on", "off"):
             self.write("home/.claude/plugins/cache/shop/%s/1.0/agents/a.md" % name, "x")
@@ -172,6 +189,11 @@ class LintGroupsTest(Tmp):
         found = [f for r in self.lint()[1] for f in r["findings"] if f["rule"] == "similar-description"]
         self.assertEqual(len(found), 1)
         self.assertIn("'go-fixer', 'java-fixer', 'rust-fixer'", found[0]["msg"])
+
+    def test_spawn_rule_needs_an_instruction(self):
+        for body, hit in [("Retry with the Agent tool's model override.", False), ("The Agent tool starts you.", False),
+                          ("Use the Agent tool for each file.", True), ("Launch a reviewer agent.", True)]:
+            self.assertEqual(bool(lint.SPAWNS.search(body)), hit, body)
 
     def test_foreground_only_tool(self):
         self.agent("cron", "Use when a scheduled job must be created or listed", "tools: Read, CronCreate\n")
