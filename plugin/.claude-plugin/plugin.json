@@ -1,7 +1,7 @@
 {
   "name": "subagent-doctor",
-  "version": "0.1.0",
-  "description": "Finds why a custom Claude Code subagent does not load or never gets used, and reports per-subagent runs, tokens and estimated cost from your local transcripts. Read-only; nothing goes to the publisher.",
+  "version": "0.2.0",
+  "description": "Finds why a custom Claude Code subagent does not load, never gets used or returns poor results, and reports per-subagent runs, tokens and estimated cost from your local transcripts. Read-only; nothing goes to the publisher.",
   "author": {
     "name": "pouya1364",
     "url": "https://github.com/pouya1364"

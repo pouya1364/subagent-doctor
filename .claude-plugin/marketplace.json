@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "subagent-doctor",
-      "description": "Finds why a custom subagent does not load or never gets used, and reports what each one costs.",
+      "description": "Finds why a custom subagent does not load, never gets used or returns poor results, and reports what each one costs.",
       "source": "./plugin",
       "category": "development"
     }

@@ -1,8 +1,8 @@
 """Explain why Claude did not delegate to a custom agent. Read-only, stdlib only.
 
 Usage: why_not.py --agent NAME [--prompt "what you asked"] [--session ID] [--root DIR] [--dirs DIR ...] [--json]
-Order: 1) does the file load (lint errors)? 2) did a session list it as available?
-3) was it ever launched? 4) how well does the description match the prompt, versus the other agents?
+Order: 1) does the file load (lint errors)? 2) does a deny rule block it? 3) did a session list it as available?
+4) was it ever launched? 5) how well does the description match the prompt, versus the other agents?
 Routing is decided by the model: scores here are likelihood hints, not guarantees.
 """
 import argparse
@@ -71,8 +71,9 @@ def diagnose(name, prompt=None, session=None, root=None, dirs=None):
             return {"verdict": "error", "reason": "no transcript for session %r under %s" % (session, root)}
         s = trace.load_session(path)
         s["path"] = path
+    cwd = s["cwd"] if s and s.get("cwd") else None
     if dirs is None:
-        dirs = lint.default_dirs(s["cwd"] if s and s.get("cwd") else None, plugins=True)
+        dirs = lint.default_dirs(cwd, plugins=True)
     dirs = [(sc, d) for sc, d in dirs if os.path.isdir(d)]
     agents, results = lint.lint(dirs)
     matches, close = find_agent(agents, name)
@@ -91,6 +92,13 @@ def diagnose(name, prompt=None, session=None, root=None, dirs=None):
         out.update(verdict="not-loading", reason="the file has errors that stop it loading", fix=[
             "%s: %s -> %s" % (f["rule"], f["msg"], f["fix"]) for f in errors])
         return out
+    blocked = lint.denied_by(target["name"], cwd)
+    if blocked:
+        out.update(verdict="blocked", reason="the deny rule %s in %s stops Claude from starting it" % blocked,
+                   fix=["Remove %s from permissions.deny in %s if you want this agent back" % blocked])
+        return out
+    if lint.budget_note(agents):
+        out["budget"] = lint.budget_note(agents)
 
     sessions = [s] if s else [dict(trace.load_session(p, proj), path=p)
                               for proj, p in trace.session_files(root, since=trace.parse_since("90d"))]
@@ -150,6 +158,8 @@ def render(r):
             p["prompt"][:100], p["score"], p["place"], p["of"], comp or "none"))
         if p["missing_words"]:
             lines.append("  words in the request but not the description: " + ", ".join(p["missing_words"]))
+    if r.get("budget"):
+        lines.append(r["budget"])
     for f in r.get("fix", []):
         lines.append("Fix: " + f)
     lines.append(r.get("hint", ""))

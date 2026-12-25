@@ -1,4 +1,4 @@
-"""Per-subagent delegations, tool use, tokens and estimated cost from local Claude Code transcripts.
+"""Per-subagent delegations, failures, tool use, tokens and estimated cost from local Claude Code transcripts.
 
 Usage: trace_agents.py [--root DIR] [--since 30d] [--project TEXT] [--agent NAME] [--json]
 Read-only, stdlib only; the script sends nothing. Format notes: references/transcript-format.md.
@@ -14,12 +14,17 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lint_agents  # noqa: E402
+import problems  # noqa: E402
 from redact import redact  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PRICES = os.path.join(HERE, "..", "plugin", "skills", "subagent-doctor", "references", "prices.json")
 NOT_PROMPT = ("<command-", "<local-command", "[Request interrupted", "<task-notification>", "Base directory for this skill")
 WRAPPERS = re.compile(r"<(system-reminder|ide_[a-z_]+|browser_instruction)\b.*?</\1>", re.S)
+MAX_PROBLEMS = 20
+IDLE_S = 600  # a longer silence is a sleeping laptop or an unanswered prompt, not work
+LONG_PROMPT = 100000  # some models charge more per token above this prompt size
+LONG = "@long"
 AGENT_LIST = "Available agent types for the Agent tool:"
 
 
@@ -100,6 +105,13 @@ def usage_of(u):
                     "cache_read": u.get("cache_read_input_tokens") or 0})
 
 
+def _text(content):
+    """Plain text of a tool_result's content (string or list of blocks)."""
+    if isinstance(content, str):
+        return content
+    return "\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict)) if isinstance(content, list) else ""
+
+
 def loaded_agents(lines):
     """Names in the last 'Available agent types' list the session recorded, or None if none was recorded."""
     found = None
@@ -150,7 +162,7 @@ def load_session(path, project=""):
                     if prompts:
                         prompts[-1]["agents"].add(kind)
             elif b.get("type") == "tool_result":
-                results[b.get("tool_use_id")] = (bool(b.get("is_error")), d.get("toolUseResult"))
+                results[b.get("tool_use_id")] = (bool(b.get("is_error")), d.get("toolUseResult"), _text(b.get("content")))
             elif b.get("type") == "text" and "<task-notification>" in (b.get("text") or ""):
                 _notes(b["text"], notes)
         c = (d.get("message") or {}).get("content")
@@ -159,8 +171,10 @@ def load_session(path, project=""):
     for p in prompts:
         p["tools"] = turn_tools[p["turn"]]
     for cid, call in calls.items():
-        is_err, tur = results.get(cid, (False, None))
-        call["is_error"], call["result"], call["notified"] = is_err, tur if isinstance(tur, dict) else {}, notes.get(cid)
+        is_err, tur, text = results.get(cid, (False, None, ""))
+        call["is_error"], call["result"] = is_err, tur if isinstance(tur, dict) else {}
+        call["notified"], note = notes.get(cid, (None, ""))
+        call["result_text"] = note or text
     return {"calls": calls, "prompts": prompts, "cwd": cwd, "loaded": loaded_agents(lines)}
 
 
@@ -169,7 +183,13 @@ def _notes(text, notes):
         tid = re.search(r"<tool-use-id>(.*?)</tool-use-id>", m.group(1))
         st = re.search(r"<status>(.*?)</status>", m.group(1))
         if tid and st:
-            notes[tid.group(1).strip()] = st.group(1).strip()
+            notes[tid.group(1).strip()] = (st.group(1).strip(), _note_body(m.group(1)))
+
+
+def _note_body(text):
+    """The summary and result of a notification, without its tags."""
+    parts = re.findall(r"<(summary|result|note)>(.*?)</\1>", text, re.S)
+    return "\n".join(p[1].strip() for p in parts)
 
 
 def load_subagent(path):
@@ -181,27 +201,53 @@ def load_subagent(path):
     except (OSError, ValueError):
         pass
     seen, tokens, by_model, tools, ts, model = set(), Counter(), defaultdict(Counter), Counter(), [], None
+    uses, errors, prompt, api_error, final, final_id, handback = {}, [], "", None, "", None, ""
     for d in iter_jsonl(path):
         if d.get("timestamp"):
             ts.append(d["timestamp"])
+        blocks = [b for b in _blocks(d) if isinstance(b, dict)]
+        if d.get("type") == "user":
+            if not prompt:
+                prompt = "\n".join(b.get("text") or "" for b in blocks if b.get("type") == "text")
+            pd = d.get("permissionDecision")
+            rejected = isinstance(pd, dict) and pd.get("decision") == "reject"
+            for b in blocks:
+                if b.get("type") == "tool_result" and (b.get("is_error") or rejected):
+                    errors.append(uses.get(b.get("tool_use_id"), ("?", "")) + (_text(b.get("content")), rejected))
         if d.get("type") != "assistant":
             continue
         m = d.get("message") or {}
+        if d.get("isApiErrorMessage"):  # written by Claude Code, not the model
+            api_error = _text(m.get("content")) or str(d.get("error") or "unknown")
+            continue
+        api_error = None  # a later answer means the run recovered
         model = m.get("model") or model
-        for b in _blocks(d):
-            if isinstance(b, dict) and b.get("type") == "tool_use":
+        if m.get("id") != final_id:  # keep only the last response's text; one response spans several lines
+            final, final_id = "", m.get("id")
+        for b in blocks:
+            if b.get("type") == "text":
+                final += b.get("text") or ""
+            elif b.get("type") == "tool_use":
                 tools[b.get("name") or "?"] += 1
+                i = b.get("input") if isinstance(b.get("input"), dict) else {}
+                uses[b.get("id")] = (b.get("name") or "?", json.dumps(i, sort_keys=True))
+                if b.get("name") == "SubagentHandback":
+                    handback = str(i.get("message") or "")
         key = m.get("id") or d.get("uuid")
         if key in seen:
             continue
         seen.add(key)
         u = usage_of(m.get("usage"))
         tokens.update(u)
-        by_model[model or meta.get("model") or "?"].update(u)
-    t0, t1 = parse_ts(ts[0]) if ts else None, parse_ts(ts[-1]) if ts else None
+        size = u["input"] + u["cache_write_5m"] + u["cache_write_1h"] + u["cache_read"]
+        by_model[(model or meta.get("model") or "?") + (LONG if size > LONG_PROMPT else "")].update(u)
+    times = sorted(t for t in map(parse_ts, ts) if t)
+    gaps = [(b - a).total_seconds() for a, b in zip(times, times[1:])]
     return {"agentId": os.path.basename(path)[6:-6], "meta": meta, "tokens": tokens, "by_model": by_model,
             "tools": tools, "start": ts[0] if ts else None,
-            "duration_s": (t1 - t0).total_seconds() if t0 and t1 else None, "model": model or meta.get("model")}
+            "duration_s": sum(g for g in gaps if g <= IDLE_S) if times else None,
+            "model": model or meta.get("model"), "errors": errors, "prompt": prompt, "api_error": api_error,
+            "final": handback or final}
 
 
 def load_prices(path=PRICES):
@@ -220,6 +266,8 @@ def cost(by_model, prices):
         if not key:
             continue
         known, p = True, prices[key]
+        if str(model).endswith(LONG):
+            p = p.get("over_100k", p)
         total += sum(t[k] * p.get(k, 0) for k in t) / 1e6
     return round(total, 4) if known else None
 
@@ -281,9 +329,11 @@ def _run(call, sub, prices):
         by_model = {model or "?": tokens}
         tools = Counter({t: 1 for t in (r.get("toolsUsed") or []) if isinstance(t, str)})
         dur = (r.get("totalDurationMs") or 0) / 1000 or None
+    st = status(call)
     return {"type": call.get("type") or "?", "description": redact(call.get("description") or "")[:120],
             "ts": call.get("ts"), "session": call.get("session"), "project": call.get("project"),
-            "status": status(call), "model": model, "tokens": dict(tokens),
+            "status": st, "model": model, "problems": problems.find(call.get("result_text"), st, sub, call.get("prompt")),
+            "by_model": {k: dict(v) for k, v in by_model.items()}, "tokens": dict(tokens),
             "total_tokens": sum(tokens.values()), "tools": dict(tools), "duration_s": dur,
             "cost_usd": cost(by_model, prices)}
 
@@ -292,7 +342,7 @@ def summarize(runs):
     out = {}
     for r in runs:
         a = out.setdefault(r["type"], {"runs": 0, "ok": 0, "error": 0, "unknown": 0, "tokens": Counter(),
-                                       "tools": Counter(), "duration_s": 0.0, "cost_usd": 0.0, "cost_known": True, "all": []})
+                                       "tools": Counter(), "duration_s": 0.0, "cost_usd": 0.0, "cost_known": True, "all": [], "problems": []})
         a["runs"] += 1
         a[r["status"]] += 1
         a["tokens"].update(r["tokens"])
@@ -303,6 +353,7 @@ def summarize(runs):
         else:
             a["cost_usd"] += r["cost_usd"]
         a["all"].append(r)
+        a["problems"] += [dict(x, run=r["description"], session=r["session"], ts=r["ts"]) for x in r["problems"]]
     for a in out.values():
         a["total_tokens"] = sum(a["tokens"].values())
         a["avg_tokens"] = a["total_tokens"] // max(a["runs"], 1)
@@ -362,6 +413,15 @@ def render(summary, missed, n_sessions):
                              r["description"] or "(no description)", (r["ts"] or "")[:10]))
         lines.append("\nCost is an estimate from references/prices.json (list prices; edit to match your plan). "
                      "Subscription plans are not billed per token.")
+    bad = [(name, x) for name, a in summary.items() for x in a["problems"]]
+    if bad:
+        bad.sort(key=lambda nx: ["error", "warn", "info"].index(nx[1]["sev"]))
+        lines.append("\nRuns that went wrong:")
+        for name, x in bad[:MAX_PROBLEMS]:
+            lines.append("- %-5s %s %s: %s, in \"%s\" (%s)\n  fix: %s" % (x["sev"].upper(), name, x["rule"], x["msg"],
+                         x["run"] or "no description", (x["ts"] or "")[:10], x["fix"]))
+        if len(bad) > MAX_PROBLEMS:
+            lines.append("- and %d more; narrow with --agent, or use --json" % (len(bad) - MAX_PROBLEMS))
     if missed:
         lines.append("\nDelegation misses (main session did the work; an agent's description matched):")
         for name, xs in sorted(missed.items(), key=lambda kv: -len(kv[1])):

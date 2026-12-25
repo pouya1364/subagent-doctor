@@ -1,0 +1,26 @@
+name: Wrong or missing diagnosis
+description: The doctor said something wrong, or missed the real cause
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Remove secrets, private paths and prompts before you paste anything.
+  - type: dropdown
+    id: area
+    attributes:
+      label: What were you checking?
+      options: [Agent not loading, Agent not used, Run went wrong, Cost or savings, Checkup]
+    validations: {required: true}
+  - type: textarea
+    id: said
+    attributes: {label: What did the doctor say?}
+    validations: {required: true}
+  - type: textarea
+    id: real
+    attributes: {label: What was the real cause, or what did you expect?}
+    validations: {required: true}
+  - type: textarea
+    id: agent
+    attributes: {label: The agent file's frontmatter (optional), render: yaml}
+  - type: input
+    id: version
+    attributes: {label: Claude Code version, placeholder: "output of: claude --version"}

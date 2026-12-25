@@ -1,0 +1,206 @@
+import json
+import os
+import re
+import tempfile
+import unittest
+from unittest import mock
+
+from helpers import AGENTS, ROOT, TRANSCRIPTS
+import checkup
+import lint_agents as lint
+import problems
+import trace_agents as trace
+import why_not
+
+
+def line(kind, content, ts="2026-12-01T10:00:00Z", mid=None, model="claude-opus-5-6", usage=None, **kw):
+    m = {"role": kind, "content": content}
+    if kind == "assistant":
+        m.update(id=mid, model=model, usage=usage or {"input_tokens": 10, "output_tokens": 5})
+    return dict({"type": kind, "timestamp": ts, "isSidechain": True, "message": m}, **kw)
+
+
+def call(i, tool="Bash", **inp):
+    return line("assistant", [{"type": "tool_use", "id": "t%s" % i, "name": tool, "input": inp}], mid="m%s" % i)
+
+
+def fail(i, text, **kw):
+    return line("user", [{"type": "tool_result", "tool_use_id": "t%s" % i, "is_error": True, "content": text}], **kw)
+
+
+def report(text):
+    return line("assistant", [{"type": "text", "text": text}], mid="end")
+
+
+GOOD = report("Checked four files and found no problems in any of them.")
+PROMPT = line("user", "Look at the four parser files, list every bug you find and return file and line for each.")
+
+
+class Tmp(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.tmp = t.name
+
+    def write(self, rel, data):
+        path = os.path.join(self.tmp, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(data if isinstance(data, str) else json.dumps(data))
+        return path
+
+    def sub(self, *lines):
+        return trace.load_subagent(self.write("agent-x.jsonl", "\n".join(map(json.dumps, lines))))
+
+    def rules(self, *lines, result="", status="ok"):
+        return [x["rule"] for x in problems.find(result, status, self.sub(*lines) if lines else None)]
+
+
+class ProblemsTest(Tmp):
+    def test_clean_run_has_no_problems(self):
+        self.assertEqual(self.rules(PROMPT, call(1), GOOD), [])
+
+    def test_result_markers(self):
+        for text, status, rule in [
+                ("Agent 'x' would be spawned with zero tools", "error", "launch-refused"),
+                ("Agent failed to start", "error", "launch-failed"),
+                ("Agent terminated early due to an API error: usage limit", "error", "api-error")]:
+            self.assertEqual(self.rules(result=text, status=status), [rule])
+        self.assertEqual(self.rules(PROMPT, GOOD, result="Stopped at its 10-turn limit before finishing."), ["turn-limit"])
+
+    def test_marker_quoted_inside_a_long_report_is_ignored(self):
+        text = "a" * 2000 + " turn limit before finishing " + "b" * 2000
+        self.assertEqual(self.rules(PROMPT, GOOD, result=text), [])
+
+    def test_tool_problems(self):
+        self.assertEqual(self.rules(PROMPT, call(1, "Grep"), fail(1, "Error: No such tool available: Grep. x"), GOOD),
+                         ["missing-tool"])
+        self.assertEqual(self.rules(PROMPT, call(1), fail(1, "nope", permissionDecision={"decision": "reject"}), GOOD),
+                         ["denied"])
+        same = [x for i in range(3) for x in (call(i, command="make"), fail(i, "exit 2"))]
+        self.assertEqual(self.rules(PROMPT, *same, GOOD), ["repeated-failure"])
+        varied = [x for i in range(3) for x in (call(i, command="make %d" % i), fail(i, "exit 2"))]
+        self.assertEqual(self.rules(PROMPT, *varied, GOOD), [])
+
+    def test_reports(self):
+        self.assertEqual(self.rules(PROMPT, call(1)), ["empty-report"])
+        self.assertEqual(self.rules(PROMPT, call(1), status="unknown"), [])  # may still be running
+        self.assertEqual(self.rules(PROMPT, call(1, "SubagentHandback", message="Found two bugs in parser.py")), [])
+        self.assertEqual(self.rules(line("user", "fix it"), report("Which file? Could you please provide the path?")),
+                         ["asked-back", "thin-handoff"])
+
+    def test_api_error_line_counts_only_if_last(self):
+        err = line("assistant", [{"type": "text", "text": "API Error: 529"}], isApiErrorMessage=True)
+        self.assertEqual(self.rules(PROMPT, call(1), err, status="error"), ["api-error"])
+        self.assertEqual(self.rules(PROMPT, err, GOOD), [])
+
+    def test_messages_are_redacted(self):
+        out = problems.find("failed: password=hunter2xyz", "error")
+        self.assertNotIn("hunter2xyz", json.dumps(out))
+
+    def test_every_rule_documented(self):
+        with open(os.path.join(ROOT, "plugin", "skills", "subagent-doctor", "references", "run-problems.md")) as fh:
+            self.assertEqual(set(re.findall(r"^\| `([\w-]+)`", fh.read(), re.M)), set(problems.FIX))
+
+
+class CostTest(Tmp):
+    def test_idle_gaps_do_not_count_as_run_time(self):
+        s = self.sub(PROMPT, line("assistant", [], "2026-12-01T10:01:00Z", "a"), line("assistant", [], "2026-12-02T10:01:00Z", "b"),
+                     line("assistant", [], "2026-12-02T10:01:30Z", "c"))
+        self.assertEqual(s["duration_s"], 90)
+
+    def test_current_models_and_long_prompts(self):
+        prices, m = trace.load_prices(), {"input": 1000000}
+        self.assertEqual(trace.cost({"claude-opus-5-6": m}, prices), 4.0)
+        self.assertEqual(trace.cost({"claude-opus-5-20260101": m}, prices), 5.0)
+        s = self.sub(*[line("assistant", [], mid=str(n), model="claude-haiku-5-5", usage={"input_tokens": n})
+                       for n in (100000, 200000)])
+        self.assertEqual(trace.cost(s["by_model"], prices), round(0.01 + 0.10, 4))
+
+
+class BlockedTest(Tmp):
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(lint, "home", return_value=os.path.join(self.tmp, "home"))
+        p.start()
+        self.addCleanup(p.stop)
+        os.makedirs(os.path.join(self.tmp, "proj", ".git"))
+        self.cwd = os.path.join(self.tmp, "proj")
+
+    def deny(self, *rules, where="proj/.claude/settings.json"):
+        return self.write(where, {"permissions": {"deny": list(rules)}})
+
+    def test_deny_rules(self):
+        path = self.deny("Bash(rm *)", "Agent(test-runner)")
+        self.assertEqual(lint.denied_by("test-runner", self.cwd), ("Agent(test-runner)", path))
+        self.assertIsNone(lint.denied_by("code-reviewer", self.cwd))
+        self.deny("Agent", where="home/.claude/settings.json")
+        self.assertEqual(lint.denied_by("code-reviewer", self.cwd)[0], "Agent")
+
+    def test_broken_settings_are_skipped(self):
+        for bad in ("{", "[]", '{"permissions": []}', '{"permissions": {"deny": "Agent"}}'):
+            self.write("proj/.claude/settings.json", bad)
+            self.assertIsNone(lint.denied_by("x", self.cwd))
+
+    def test_why_not_and_checkup_report_it(self):
+        self.deny("Agent(test-runner)")
+        good = [("project", os.path.join(AGENTS, "good"))]
+        with mock.patch("os.getcwd", return_value=self.cwd):
+            self.assertEqual(why_not.diagnose("test-runner", root=TRANSCRIPTS, dirs=good)["verdict"], "blocked")
+            items = checkup.checkup(TRANSCRIPTS, dirs=good)["items"]
+        self.assertEqual((items[0]["group"], items[0]["agent"]), ("broken", "test-runner"))
+        self.assertEqual([i["group"] for i in items], sorted((i["group"] for i in items), key=checkup.ORDER.index))
+        self.assertTrue(any(i["agent"] == "code-reviewer" and i["what"].startswith("launch-failed") for i in items))
+
+    def test_disabled_plugins_are_ignored(self):
+        for name in ("on", "off"):
+            self.write("home/.claude/plugins/cache/shop/%s/1.0/agents/a.md" % name, "x")
+        self.write("home/.claude/settings.json", {"enabledPlugins": {"on@shop": True, "off@shop": False}})
+        self.assertEqual([s for s, _ in lint.plugin_dirs(self.cwd)], ["plugin:on"])
+
+
+class LintGroupsTest(Tmp):
+    def agent(self, name, desc, extra=""):
+        self.write("agents/%s.md" % name, "---\nname: %s\ndescription: %s\n%s---\nYou only read. Return a list.\n" % (name, desc, extra))
+
+    def lint(self):
+        return lint.lint([("project", os.path.join(self.tmp, "agents"))])
+
+    def test_similar_agents_get_one_finding(self):
+        for n in ("go", "rust", "java", "swift"):
+            self.agent(n + "-fixer", "Use when the %s compiler build breaks with linker or dependency errors" % n)
+        found = [f for r in self.lint()[1] for f in r["findings"] if f["rule"] == "similar-description"]
+        self.assertEqual(len(found), 1)
+        self.assertIn("'go-fixer', 'java-fixer', 'rust-fixer'", found[0]["msg"])
+
+    def test_foreground_only_tool(self):
+        self.agent("cron", "Use when a scheduled job must be created or listed", "tools: Read, CronCreate\n")
+        self.assertIn("tool-foreground-only", [f["rule"] for f in self.lint()[1][0]["findings"]])
+
+    def test_description_budget(self):
+        self.agent("small", "Use when testing")
+        self.assertIsNone(lint.budget_note(self.lint()[0]))
+        self.agent("big", "Use when " + "x" * 61000)
+        self.assertIn("description-budget", lint.budget_note(self.lint()[0]))
+
+
+class SavingsTest(Tmp):
+    def run_(self, tools, model="claude-opus-5-6"):
+        by = {model: {"input": 1000000}}
+        return {"type": "r", "tools": tools, "model": model, "by_model": by, "cost_usd": trace.cost(by, trace.load_prices())}
+
+    def test_cheaper_model_only_for_repeated_read_only_work(self):
+        prices = trace.load_prices()
+        self.assertEqual(checkup.cheaper_model([self.run_({"Read": 1})] * 3, prices), [("r", "sonnet", 6.0)])
+        self.assertEqual(checkup.cheaper_model([self.run_({"Read": 1})] * 2, prices), [])
+        self.assertEqual(checkup.cheaper_model([self.run_({"Read": 1, "Edit": 1})] * 3, prices), [])
+        self.assertEqual(checkup.cheaper_model([self.run_({"Read": 1}, "claude-haiku-5-5")] * 3, prices), [])
+
+    def test_preloaded_skill_size(self):
+        self.write(".claude/skills/big/SKILL.md", "x" * 9000)
+        a = {"fm": {"skills": "big, missing"}, "dir": os.path.join(self.tmp, ".claude", "agents")}
+        self.assertEqual(checkup.preload_tokens(a), 2250)
+
+
+if __name__ == "__main__":
+    unittest.main()

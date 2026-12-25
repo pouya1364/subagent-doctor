@@ -1,7 +1,7 @@
-# Claude Code subagent spec (as checked 2026-12-11)
+# Claude Code subagent spec (as checked 2026-12-25)
 
 Source: the Claude Code docs, sub-agents page and tools reference, read on
-2026-12-11 against Claude Code 2.1. The spec changes between releases; update
+2026-12-25 against Claude Code 2.1. The spec changes between releases; update
 this page and the lint rules together.
 
 ## File
@@ -54,9 +54,17 @@ its Windows terminal tool, its plugin-suggestion tool, and tools from
 connected servers, whose names start with the server's prefix.
 `TaskOutput` was removed in version 2.1.277; `Task` is the old name of `Agent`.
 
-Never given to subagents, even if listed: AskUserQuestion, EndConversation,
+Never given to subagents, even if listed: AskUserQuestion, CodeHost, EndConversation,
 EnterPlanMode, ExitPlanMode (unless the agent runs in plan mode),
 propose_skills, ScheduleWakeup, Workflow; Agent at the depth limit.
+
+Subagents run in the background by default. Background runs keep the terminal
+tools, tools from connected servers, and these: Agent, Artifact, Edit,
+EnterWorktree, ExitWorktree, Glob, Grep, ListPlugins, ListSkills, LSP, Monitor,
+NotebookEdit, Read, REPL, SearchPlugins, SearchSkills, SendMessage, Skill,
+SubagentHandback, TaskStop, TodoWrite, ToolSearch, WebFetch, WebSearch, Write.
+Most others are dropped without an error, even if listed. A run that Claude
+waits for is in the foreground and keeps them.
 
 ## Locations and precedence (highest first)
 
@@ -70,6 +78,13 @@ propose_skills, ScheduleWakeup, Workflow; Agent at the depth limit.
 
 Project and user folders are scanned recursively; subfolders do not change
 identity. The same name at a higher level wins.
+
+## Blocked agents
+
+An access rule can stop Claude from starting an agent whose file is fine. It
+is an entry in the `deny` list of Claude Code's settings, written as the word
+Agent with the agent's name in round brackets. The word Agent alone blocks
+every subagent.
 
 ## Reloading
 

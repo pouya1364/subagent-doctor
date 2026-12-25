@@ -1,6 +1,6 @@
 # subagent-doctor
 
-A Claude Code plugin for custom subagents. It answers three questions:
+A Claude Code plugin for custom subagents. It answers four questions:
 
 1. **Why isn't my agent loading?** It lints the files in `.claude/agents/` and
    `~/.claude/agents/` for the problems that make Claude Code skip a file:
@@ -8,11 +8,18 @@ A Claude Code plugin for custom subagents. It answers three questions:
    duplicate names, or tools that don't exist.
 2. **Why didn't Claude use it?** It compares your request with the agent's
    description and with the descriptions of competing agents. It checks the
-   session's own list of available agents and suggests a better description.
-3. **What do my agents cost?** For each subagent type it reports runs,
+   session's own list of available agents, looks for a deny rule that blocks
+   the agent, and suggests a better description.
+3. **Why did a run go wrong?** It finds runs that hit their turn limit, were
+   cut off by an API error, lacked a tool, were denied, kept repeating a
+   failing call or returned an empty report, and says what to change.
+4. **What do my agents cost?** For each subagent type it reports runs,
    success/error, tokens, tool calls, time, estimated cost, the most expensive
    runs, and requests Claude handled itself that an agent's description
-   matched.
+   matched. It also points out savings: a cheaper model, unused agents, heavy
+   preloaded skills.
+
+Or ask for a checkup of all your agents: one ranked list of fixes.
 
 The plugin (`plugin/`) is instructions only: Claude does the checks with its
 own Read, Glob and Grep tools. Read-only unless you approve a diff.
@@ -32,7 +39,10 @@ quoting secrets. Details: [PRIVACY.md](plugin/PRIVACY.md).
 ```
 
 Then ask Claude: "my subagent isn't showing up", "why didn't Claude use my
-reviewer agent", or "which subagents do I use and what do they cost".
+reviewer agent", "why did my agent stop early", "check all my agents", or
+"which subagents do I use and what do they cost".
+
+Wrong diagnosis? [Open an issue](https://github.com/pouya1364/subagent-doctor/issues/new/choose).
 
 ## Command-line version
 
@@ -42,6 +52,7 @@ to use it. It gives exact token totals over any number of runs, and redacts
 secrets in its output.
 
 ```
+python3 cli/checkup.py [--since 30d] [--project TEXT] [--dirs DIR ...] [--json]
 python3 cli/lint_agents.py [--dirs DIR ...] [--plugins] [--json]
 python3 cli/why_not.py --agent NAME [--prompt "..."] [--session ID]
 python3 cli/trace_agents.py [--since 30d] [--project TEXT] [--agent NAME] [--json]
@@ -82,12 +93,17 @@ $ trace_agents.py --root tests/fixtures/transcripts --since all
 - **Cost is an estimate** from API list prices in
   `plugin/skills/subagent-doctor/references/prices.json`. Edit that file for your rates.
   Subscription plans are not billed per token.
+- Run time leaves out silences over 10 minutes (sleep, unanswered prompts).
+- Failure detection matches messages written by Claude Code 2.1; a reworded
+  message is missed. A cheaper-model hint only means the agent used no tool
+  that changes anything, not that its work is easy.
 - Runs from older Claude Code versions that wrote no per-subagent file are
   undercounted: only their last turn's usage was recorded.
 - Lint severities follow the documented skip rules and observed behavior of
   Claude Code 2.1. Some strict-YAML problems (an unquoted `: `) still load
   today, so they are warnings.
-- Managed-settings agents and agents passed with `--agents` are not scanned.
+- Managed settings (agents and deny rules), agents passed with `--agents` and
+  tools blocked with `--disallowedTools` are not scanned.
 
 ## Development
 

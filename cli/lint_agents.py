@@ -6,6 +6,7 @@ Rules and fixes: references/lint-rules.md. Spec: references/subagent-spec.md.
 """
 import argparse
 import difflib
+import fnmatch
 import glob
 import json
 import os
@@ -27,15 +28,19 @@ ENUMS = {
     "memory": {"user", "project", "local"},
     "isolation": {"worktree"},
 }
-TOOLS = set("""Agent Artifact AskUserQuestion Bash CronCreate CronDelete CronList Edit EndConversation
+TOOLS = set("""Agent Artifact AskUserQuestion Bash CodeHost CronCreate CronDelete CronList Edit EndConversation
 EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool ListPlugins
 ListSkills LSP Monitor NotebookEdit PowerShell propose_skills PushNotification Read ReadMcpResourceTool
 RemoteTrigger REPL ReportFindings ScheduleWakeup SearchPlugins SearchSkills SendFeedback SendMessage
 SendUserFile ShareOnboardingGuide Skill SubagentHandback SuggestPluginInstall SuggestSkills TaskCreate TaskGet
 TaskList TaskStop TaskUpdate TodoWrite ToolSearch WaitForMcpServers WebFetch WebSearch Workflow Write""".split())
 LEGACY_TOOLS = {"Task": "Agent", "MultiEdit": "Edit", "LS": "Glob", "NotebookRead": "Read", "TaskOutput": "Read"}
-NOT_IN_SUBAGENTS = {"AskUserQuestion", "EndConversation", "EnterPlanMode", "ExitPlanMode", "propose_skills",
+NOT_IN_SUBAGENTS = {"AskUserQuestion", "CodeHost", "EndConversation", "EnterPlanMode", "ExitPlanMode", "propose_skills",
                     "ScheduleWakeup", "WaitForMcpServers", "Workflow"}
+IN_BACKGROUND = set("""Agent Read Grep Glob LSP Bash PowerShell Edit Write NotebookEdit WebFetch WebSearch TodoWrite
+Skill ToolSearch EnterWorktree ExitWorktree Monitor TaskStop SendMessage Artifact ListPlugins ListSkills SearchPlugins
+SearchSkills REPL SubagentHandback""".split())  # background runs, the default, drop other built-in tools
+DESCRIPTION_BUDGET = 15000  # estimated tokens for all agents together; Claude Code warns above this
 PLUGIN_IGNORED = {"permissionMode", "mcpServers", "hooks", "initialPrompt"}
 
 TRIGGER = re.compile(r"(?i)\buse (it |this (agent )?|me )?(when|whenever|for|to|after|before|proactively|immediately)\b|"
@@ -76,11 +81,13 @@ FIX = {  # rule -> one-line fix (same text as references/lint-rules.md)
     "description-length": "keep the description between 30 and 500 characters",
     "description-no-trigger": "start with 'Use when ...' or 'Use proactively after ...' and name concrete tasks",
     "similar-description": "make each description name tasks the other does not cover",
+    "description-budget": "shorten the longest descriptions, or remove agents you no longer use",
     "unknown-field": "fix the spelling; unknown fields are silently ignored",
     "unknown-tool": "use a name from the tools list, or mcp__<server>__<tool>",
     "legacy-tool": "use the current tool name",
     "no-valid-tools": "list at least one real tool, or remove tools: to inherit all",
     "tool-unavailable": "remove it; subagents never get this tool",
+    "tool-foreground-only": "ask Claude to wait for the subagent when it needs this tool, or remove it",
     "bad-model": "use sonnet, opus, haiku, fable, inherit or a full claude-... model ID",
     "bad-color": "use red, blue, green, yellow, purple, orange, pink or cyan",
     "bad-value": "use one of the listed values",
@@ -110,18 +117,76 @@ def default_dirs(cwd=None, plugins=False):
         d = os.path.dirname(d)
     out.append(("user", user))
     if plugins:
-        out += plugin_dirs()
+        out += plugin_dirs(cwd)
     return out
 
 
-def plugin_dirs():
-    """Installed plugins' agents dirs, newest cached version of each plugin."""
+def settings_files(cwd=None):
+    """Settings files that apply in cwd, nearest first, user's last. Managed settings are not read."""
+    dirs, d = [], os.path.abspath(cwd or os.getcwd())
+    while True:
+        dirs.append(d)
+        if os.path.exists(os.path.join(d, ".git")) or d in (home(), os.path.dirname(d)):
+            break
+        d = os.path.dirname(d)
+    if home() not in dirs:
+        dirs.append(home())
+    out = [os.path.join(d, ".claude", f) for d in dirs for f in ("settings.local.json", "settings.json")]
+    return [p for p in out if os.path.isfile(p)]
+
+
+def _settings(cwd):
+    """Yield (path, dict) for each readable settings file."""
+    for path in settings_files(cwd):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict):
+            yield path, d
+
+
+def denied_by(name, cwd=None):
+    """-> (rule, settings file) that stops Claude from starting this agent, or None."""
+    for path, d in _settings(cwd):
+        perms = d.get("permissions")
+        rules = perms.get("deny") if isinstance(perms, dict) else None
+        for rule in rules if isinstance(rules, list) else []:
+            m = re.fullmatch(r"(?:Agent|Task)(?:\((.*)\))?", str(rule).strip())
+            if m and (m.group(1) is None or fnmatch.fnmatchcase(name, m.group(1).strip())):
+                return str(rule), path
+    return None
+
+
+def plugin_dirs(cwd=None):
+    """Enabled plugins' agents dirs, newest cached version of each plugin."""
+    enabled = {}
+    for _, d in _settings(cwd):  # nearest file wins
+        for k, v in (d.get("enabledPlugins") if isinstance(d.get("enabledPlugins"), dict) else {}).items():
+            enabled.setdefault(k, v)
     best = {}
     for p in glob.glob(os.path.join(home(), ".claude", "plugins", "cache", "*", "*", "*", "agents")):
-        plugin = p.split(os.sep)[-3]
+        market, plugin = p.split(os.sep)[-4:-2]
+        if enabled and not enabled.get(plugin + "@" + market):
+            continue
         if plugin not in best or os.path.getmtime(p) > os.path.getmtime(best[plugin]):
             best[plugin] = p
     return [("plugin:" + k, v) for k, v in sorted(best.items())]
+
+
+def description_tokens(agents):
+    """Estimated tokens of every distinct agent's name and description (4 characters per token)."""
+    # ponytail: chars/4 estimate, use a tokenizer if the limit ever needs an exact answer
+    return sum(len(n) + len(d) for n, d in {a["name"]: a["description"] for a in reversed(agents)
+                                            if a["name"] and a["description"]}.items()) // 4
+
+
+def budget_note(agents):
+    n = description_tokens(agents)
+    return None if n <= DESCRIPTION_BUDGET else (
+        "WARN   description-budget: all agent descriptions together are about %d tokens; Claude Code warns above %d\n"
+        "       fix: %s" % (n, DESCRIPTION_BUDGET, FIX["description-budget"]))
 
 
 def load(dirs):
@@ -229,6 +294,8 @@ def check(agent):
                 valid += 1
                 if base in NOT_IN_SUBAGENTS and not (base == "ExitPlanMode" and fm.get("permissionMode") == "plan"):
                     add("info", "tool-unavailable", "%s is never given to subagents" % base)
+                elif base in TOOLS - IN_BACKGROUND - NOT_IN_SUBAGENTS:
+                    add("info", "tool-foreground-only", "%s is usually dropped in background runs, the default" % base)
             elif base in LEGACY_TOOLS:
                 valid += 1
                 add("warn", "legacy-tool", "%s is an old tool name; use %s" % (base, LEGACY_TOOLS[base]))
@@ -287,11 +354,22 @@ def cross_check(agents):
                 out.setdefault(a["path"], []).append({"sev": "info", "rule": "shadowed", "line": 0,
                     "msg": "%s agent %r is overridden by the %s one at %s" % (a["scope"], name, winner["scope"], winner["path"])})
     live = [a for a in agents if a["description"]]
+    group = list(range(len(live)))  # agents with overlapping descriptions share a number
+    bags = [words(a["description"]) for a in live]
     for i, a in enumerate(live):
-        for b in live[i + 1:]:
-            if a["name"] != b["name"] and similarity(a["description"], b["description"]) >= 0.5:
-                out.setdefault(b["path"], []).append({"sev": "warn", "rule": "similar-description", "line": 0,
-                    "msg": "description overlaps with %r; they compete for the same tasks" % a["name"]})
+        for j in range(i + 1, len(live)):
+            if a["name"] != live[j]["name"] and group[i] != group[j] and similarity(bags[i], bags[j]) >= 0.5:
+                old, new = group[j], group[i]
+                group = [new if g == old else g for g in group]
+    for g in set(group):
+        members = [a for a, x in zip(live, group) if x == g]
+        last = members[-1]
+        names = sorted({a["name"] or os.path.basename(a["path"]) for a in members} - {last["name"]})
+        if names:  # one finding per group, on its last file
+            more = " and %d more" % (len(names) - 8) if len(names) > 8 else ""
+            out.setdefault(last["path"], []).append({"sev": "warn", "rule": "similar-description", "line": 0,
+                "msg": "description overlaps with %s%s; they compete for the same tasks" % (
+                    ", ".join(repr(n) for n in names[:8]), more)})
     return out
 
 
@@ -337,12 +415,13 @@ def main(argv=None):
     if not dirs:
         print("No agents folder found (looked for .claude/agents in this project and your home folder).", file=sys.stderr)
         return 2
-    _, results = lint(dirs)
+    agents, results = lint(dirs)
     if args.json:
-        print(json.dumps({"dirs": [d for _, d in dirs], "results": results}, indent=2))
+        print(json.dumps({"dirs": [d for _, d in dirs], "results": results,
+                          "description_tokens": description_tokens(agents)}, indent=2))
     else:
         print("Checked: " + ", ".join(d for _, d in dirs) + "\n")
-        print(render(results))
+        print("\n".join(filter(None, [render(results), budget_note(agents)])))
     return 1 if any(has_errors(r) for r in results) else 0
 
 
