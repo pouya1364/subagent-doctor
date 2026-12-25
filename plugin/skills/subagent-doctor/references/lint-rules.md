@@ -30,11 +30,13 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 | `description-length` | warn | Under 30 chars gives routing nothing to match; over 500 dilutes it. | keep the description between 30 and 500 characters |
 | `description-no-trigger` | warn | Claude routes on the description. Without 'use when' or 'use proactively' and concrete tasks it rarely delegates. | start with 'Use when ...' or 'Use proactively after ...' and name concrete tasks |
 | `similar-description` | warn | Two agents with overlapping descriptions compete for the same requests. | make each description name tasks the other does not cover |
+| `description-budget` | warn | Claude Code warns when the names and descriptions of all custom agents together pass about 15,000 tokens. Every agent still loads. | shorten the longest descriptions, or remove agents you no longer use |
 | `unknown-field` | warn | Unrecognized fields are silently ignored, often a typo such as `descripton`. | fix the spelling; unknown fields are silently ignored |
 | `unknown-tool` | warn | An unknown tool name gives the agent nothing. | use a name from the tools list in the subagent spec |
 | `legacy-tool` | warn | Old name (Task, MultiEdit, LS, NotebookRead, TaskOutput). | use the current tool name |
 | `no-valid-tools` | error | If no entry in `tools` resolves, the subagent usually fails to launch. | list at least one real tool, or remove tools: to inherit all |
 | `tool-unavailable` | info | Subagents never get AskUserQuestion, plan-mode tools, ScheduleWakeup and a few others. | remove it; subagents never get this tool |
+| `tool-foreground-only` | info | Subagents run in the background by default, and background runs drop most tools outside the list in the subagent spec. | ask Claude to wait for the subagent when it needs this tool, or remove it |
 | `bad-model` | warn | Valid: sonnet, opus, haiku, fable, inherit or a full Claude model ID. | use sonnet, opus, haiku, fable, inherit or a full Claude model ID |
 | `bad-color` | warn | Valid: red, blue, green, yellow, purple, orange, pink, cyan. | use red, blue, green, yellow, purple, orange, pink or cyan |
 | `bad-value` | warn | Fields such as effort, memory and isolation take fixed values. | use one of the listed values |
@@ -45,4 +47,4 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 | `no-stop` | info | Heuristic: no instruction on when to stop or what to return. | say when to stop and what to return to the main session |
 | `spawn-without-agent` | warn | Subagents can start subagents (up to 3 levels deep) only if they have the Agent tool. | add Agent to tools, or drop the spawning instructions |
 
-Thresholds: description 30-500 chars; body 300 lines; similar descriptions at word-set cosine of 0.5 or more.
+Thresholds: description 30-500 chars; body 300 lines; one token is about four characters; similar descriptions at word-set cosine of 0.5 or more.

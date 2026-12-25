@@ -10,6 +10,9 @@ Claude reads, with its own file tools:
 
 - Agent definition files in your project's and your home folder's agents
   folders, and, when you ask, those of your plugins.
+- Lines in your Claude Code settings files that name an agent, to see whether
+  an access rule blocks it. Claude is told not to read those files whole.
+- Skill files that your agents preload, to estimate their size.
 - Your local Claude Code session transcripts, by default the last 30 days.
   Transcripts can contain anything you typed or Claude read.
 

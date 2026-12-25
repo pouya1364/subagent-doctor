@@ -60,6 +60,11 @@ message ID, or totals come out two to four times too high.
 and `ephemeral_1h_input_tokens`),
 `cache_read_input_tokens`.
 
+A line marked `isApiErrorMessage` was written by Claude Code, not by the model.
+
+Timestamps can be hours apart when the computer slept or a question waited for
+an answer. Leave out gaps over 10 minutes when adding up run time.
+
 ## Meta file
 
 One JSON object with `agentType` (for example `code-reviewer`), `isBuiltIn`,
