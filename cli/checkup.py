@@ -16,6 +16,7 @@ READ_ONLY = {"Read", "Grep", "Glob", "LSP", "WebFetch", "WebSearch", "ToolSearch
 CHEAPER = [("claude-fable", "sonnet", "claude-sonnet-5-6"), ("claude-opus", "sonnet", "claude-sonnet-5-6"),
            ("claude-sonnet", "haiku", "claude-haiku-5-5")]
 MIN_RUNS = 3
+MIN_SESSIONS = 10  # fewer say little about whether an agent is needed
 PRELOAD_TOKENS = 2000
 ORDER = ["broken", "failing", "improve", "save"]
 
@@ -53,6 +54,15 @@ def preload_tokens(agent):
     return n
 
 
+def sessions_for(agent, sessions):
+    """How many sessions could have used this agent: its own project's, or all for a user agent."""
+    d = os.path.abspath(agent["dir"])
+    if agent["scope"] == "user" or not d.endswith(os.path.join(".claude", "agents")):
+        return len(sessions)
+    root = os.path.dirname(os.path.dirname(d))
+    return sum(1 for s in sessions if s["cwd"] and (s["cwd"] == root or s["cwd"].startswith(root + os.sep)))
+
+
 def checkup(root, since=None, project=None, dirs=None):
     """-> {items: [{group, agent, what, fix}], agents, runs, sessions}; items are ranked, worst first."""
     own = [(s, d) for s, d in (dirs or lint.default_dirs()) if os.path.isdir(d)]
@@ -76,8 +86,9 @@ def checkup(root, since=None, project=None, dirs=None):
             continue
         used = any(x["type"] == a["name"] for x in runs)
         old = not since or os.path.getmtime(a["path"]) < since.timestamp()
-        if sessions and not used and old:
-            add("improve", label, "unused: no runs in this range",
+        n = sessions_for(a, sessions)
+        if n >= MIN_SESSIONS and not used and old:
+            add("improve", label, "unused: no runs in %d sessions" % n,
                 "run why_not.py --agent %s, or delete the file if you no longer need it" % label, 0)
         n = preload_tokens(a)
         if n >= PRELOAD_TOKENS:

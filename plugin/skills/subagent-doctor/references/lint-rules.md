@@ -45,6 +45,6 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 | `body-too-long` | warn | Over 300 lines costs tokens on every launch. | move reference material out; keep instructions under 300 lines |
 | `no-scope` | info | Heuristic: no sentence stating what the agent does or must not do. | say what the agent does and what it must not do |
 | `no-stop` | info | Heuristic: no instruction on when to stop or what to return. | say when to stop and what to return to the main session |
-| `spawn-without-agent` | warn | Subagents can start subagents (up to 3 levels deep) only if they have the Agent tool. | add Agent to tools, or drop the spawning instructions |
+| `spawn-without-agent` | warn | Subagents can start subagents (up to 3 levels deep) only if they have the Agent tool. Applies when the body tells the agent to start others, not when it only mentions them. | add Agent to tools, or drop the spawning instructions |
 
 Thresholds: description 30-500 chars; body 300 lines; one token is about four characters; similar descriptions at word-set cosine of 0.5 or more.

@@ -12,6 +12,7 @@ FIX = {  # rule -> one-line fix (same rules as references/run-problems.md)
     "api-error": "wait for the limit or outage to clear, then ask Claude to resume the subagent",
     "turn-limit": "raise or remove maxTurns, narrow the task, or ask Claude to resume the subagent",
     "missing-tool": "add the tool to tools:; if it only exists in foreground runs, ask Claude to wait for the subagent",
+    "tool-not-in-session": "adding it to tools: will not help; tell the agent what to use instead, e.g. grep through Bash",
     "denied": "allow the action in your permission rules, or tell the agent to work without it",
     "repeated-failure": "tell the agent what to do when this call fails, e.g. stop and report after two tries",
     "empty-report": "end the agent's instructions with exactly what to return",
@@ -26,6 +27,7 @@ TURN_LIMIT = re.compile(r"turn limit (before finishing|\(partial result)")
 API_ERROR = re.compile(r"Agent terminated early due to an API error|(?:run|agent) (?:was )?cut off by")
 FALLBACK = re.compile(r"This agent switched to \S+ because its earlier model could not be used")
 NO_TOOL = re.compile(r"No such tool available: ([\w-]+)")
+NOT_IN_SESSION = re.compile(r"is not available in this session")
 DENIED = re.compile(r"has been denied|doesn't want to proceed with this tool use|haven't granted it yet")
 ASKED = re.compile(r"(?i)\b(could|can|would) you (please )?(provide|share|clarify|specify|tell me|confirm)\b|"
                    r"\bplease (provide|share|clarify|specify)\b|\bI (need|require) more (information|context|details)\b")
@@ -58,16 +60,19 @@ def find(result_text, status, sub=None, prompt=""):
     if FALLBACK.search(res):
         add("model-fallback", "finished on a fallback model")
     if sub:
-        missing, denied, repeats = {}, {}, {}
+        missing, absent, denied, repeats = {}, {}, {}, {}
         for tool, key, text, rejected in sub["errors"]:
             m = NO_TOOL.search(text)
             if m:
-                missing[m.group(1)] = missing.get(m.group(1), 0) + 1
+                kind = absent if NOT_IN_SESSION.search(text) else missing
+                kind[m.group(1)] = kind.get(m.group(1), 0) + 1
             elif rejected or DENIED.search(text):
                 denied[tool] = denied.get(tool, 0) + 1
             repeats[(tool, key)] = repeats.get((tool, key), 0) + 1
         if missing:
             add("missing-tool", "tried tools it does not have: " + _counts(missing))
+        if absent:
+            add("tool-not-in-session", "tried tools the whole session lacked: " + _counts(absent))
         if denied:
             add("denied", "tool calls were denied: " + _counts(denied))
         worst = max(repeats.items(), key=lambda kv: kv[1], default=None)
