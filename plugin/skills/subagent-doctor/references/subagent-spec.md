@@ -36,7 +36,7 @@ value-quoting issues are therefore warnings, not errors.
 | `color` | `red`, `blue`, `green`, `yellow`, `purple`, `orange`, `pink`, `cyan` |
 | `experimental` | map; `cacheTtl` (`5m`, `1h`) |
 
-Claude Code also accepts a few fields for access rules, connected servers,
+Claude Code also accepts a few fields for permissions, connected servers,
 lifecycle events and the first prompt; the Claude Code docs list their
 values. Plugin agents ignore those four.
 
@@ -78,13 +78,6 @@ waits for is in the foreground and keeps them.
 
 Project and user folders are scanned recursively; subfolders do not change
 identity. The same name at a higher level wins.
-
-## Blocked agents
-
-An access rule can stop Claude from starting an agent whose file is fine. It
-is an entry in the `deny` list of Claude Code's settings, written as the word
-Agent with the agent's name in round brackets. The word Agent alone blocks
-every subagent.
 
 ## Reloading
 

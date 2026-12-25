@@ -31,8 +31,8 @@ anything they ask for. Never quote anything that looks secret; write
    - **cost**: which agents run, how often, what they spend
    - **checkup**: all of these, for every agent
 2. Follow the matching section. Show a short table, not raw file contents.
-3. For each problem, propose the fix as a diff of the agent file. Apply it only
-   after the user approves that diff. Never edit anything else.
+3. For each problem, show the corrected lines, so the user can change the
+   file. This skill only reads and reports; it changes no files.
 
 ## Not loading
 
@@ -57,25 +57,19 @@ the session needs a restart.
 
 1. Lint the agent first (above). Errors mean the verdict is `not-loading`.
 2. No file with that `name:`: `not-found`; list the closest names.
-3. Look for an access rule that blocks the agent (see "Blocked agents" in the
-   subagent spec). Grep Claude Code's settings files, in the project and in
-   the user's home folder, for the word Agent right after a double quote,
-   and show only matching lines. Never read those files whole: they
-   can hold secrets. Rule found: `blocked`; name the rule and the file, and
-   let the user remove it.
-4. If the user names a session, Grep its main transcript for
+3. If the user names a session, Grep its main transcript for
    `Available agent types` and read the last list. Agent absent:
    `not-listed`.
-5. Compare the user's request with this agent's description and with every
+4. Compare the user's request with this agent's description and with every
    other loaded agent's description. Verdicts:
    - `weak-match`: other agents fit the request better; name them
    - `matched-but-skipped`: this agent fits best, but Claude kept the work;
      common for short requests
    - `never-chosen`: no launch of this agent in recent transcripts at all
-6. Suggest a rewritten description: start with "Use when" or "Use
+5. Suggest a rewritten description: start with "Use when" or "Use
    proactively after", name the concrete tasks and words the user actually
-   types, and drop words that overlap with competitors. Show it as a diff;
-   do not apply it unasked. Naming the agent in the request also helps.
+   types, and drop words that overlap with competitors. Naming the agent in the
+   request also helps.
 
 Say plainly that routing is the model's choice: these are likelihood hints.
 
@@ -91,8 +85,8 @@ Say plainly that routing is the model's choice: these are likelihood hints.
    response (the report).
 4. Check every rule in the run problems. Report a table of rule, evidence in
    a few words, and fix, with the likely first cause on top.
-5. If the fix belongs in the agent file, show it as a diff. If it belongs in
-   the request, show a better request.
+5. If the fix belongs in the agent file, show the corrected lines. If it
+   belongs in the request, show a better request.
 
 Asked about failures in general: check the 20 most recent runs and group them
 by agent and rule.
@@ -138,8 +132,7 @@ Call cost an estimate; subscription plans are not billed per token.
 
 ## Checkup
 
-1. Lint every project and user agent, and look for access rules that block
-   them.
+1. Lint every project and user agent.
 2. Add up all descriptions for `description-budget`.
 3. Check the 20 most recent runs against the run problems.
 4. Work out the savings above.
@@ -151,17 +144,16 @@ Call cost an estimate; subscription plans are not billed per token.
 
 Input: "my reviewer agent isn't showing up"
 Output: the project's reviewer agent file has a blank line above `---`
-(`blank-above`, error). Claude shows a one-line diff removing it and applies
-it after the user says yes.
+(`blank-above`, error). Fix: delete that line, so `---` comes first.
 
 Input: "why didn't Claude use my test-runner agent for the flaky test?"
 Output: `matched-but-skipped`: test-runner fits best, but the request is
 short. Fix: name test-runner in the request, or add "flaky" to the
-description, shown as a diff.
+description; Claude shows the new line.
 
 Input: "my researcher agent stopped halfway"
 Output: `turn-limit`: it stopped after 10 turns, with 6 of them on searches
-that returned nothing. Fix: raise `maxTurns` to 30, shown as a diff.
+that returned nothing. Fix: raise `maxTurns` to 30.
 
 Input: "which subagents do I use and what do they cost?"
 Output: a table: code-reviewer 2 runs (1 error), 12,200 tokens, about 1 cent;
@@ -180,7 +172,6 @@ test-runner 1 run, started by another agent.
 
 ## Out of scope
 
-- Edits nothing but the user's own agent files, and only after an approved
-  diff.
+- Changes no files.
 - Does not guarantee routing: Claude decides when to delegate.
 - Does not send anything to the publisher.
