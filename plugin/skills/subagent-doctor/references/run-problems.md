@@ -17,7 +17,7 @@ result, where Claude Code adds its notes; the middle is the agent's own words.
 | `turn-limit` | error | The result says the agent stopped at its turn limit, or that the result is partial for that reason. | raise or remove `maxTurns`, narrow the task, or ask Claude to resume the subagent |
 | `missing-tool` | warn | A tool result in the run says "No such tool available". | add the tool to the tools field; if only foreground runs get it, ask Claude to wait for the subagent |
 | `tool-not-in-session` | warn | The same message goes on to say the tool "is not available in this session". The whole session lacked it, so the agent file is not the cause. | adding it to the tools field will not help; tell the agent what to use instead, for example a search command in the terminal tool |
-| `denied` | warn | A tool result says the action "has been denied" or that the user "doesn't want to proceed". | allow the action in Claude Code's access rules, or tell the agent to work without it |
+| `denied` | warn | A tool result says the action "has been denied" or that the user "doesn't want to proceed". | tell the agent to work without that action, or to report what it could not do |
 | `repeated-failure` | warn | The same tool call, with the same input, failed three times or more. | say in the agent file what to do when this call fails, for example stop and report after two tries |
 | `empty-report` | warn | The run finished, but its last response has no text, or under 20 characters. A report sent with the SubagentHandback tool counts as text. | end the agent's instructions with exactly what to return |
 | `asked-back` | warn | The report ends by asking for missing information. | a subagent cannot ask the user: put the facts in the request or the agent file |

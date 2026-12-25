@@ -8,8 +8,7 @@ A Claude Code plugin for custom subagents. It answers four questions:
    duplicate names, or tools that don't exist.
 2. **Why didn't Claude use it?** It compares your request with the agent's
    description and with the descriptions of competing agents. It checks the
-   session's own list of available agents, looks for a deny rule that blocks
-   the agent, and suggests a better description.
+   session's own list of available agents and suggests a better description.
 3. **Why did a run go wrong?** It finds runs that hit their turn limit, were
    cut off by an API error, lacked a tool, were denied, kept repeating a
    failing call or returned an empty report, and says what to change.
@@ -22,7 +21,7 @@ A Claude Code plugin for custom subagents. It answers four questions:
 Or ask for a checkup of all your agents: one ranked list of fixes.
 
 The plugin (`plugin/`) is instructions only: Claude does the checks with its
-own Read, Glob and Grep tools. Read-only unless you approve a diff.
+own Read, Glob and Grep tools. Read-only: it shows fixes and changes no files.
 
 ## Privacy
 
@@ -48,8 +47,8 @@ Wrong diagnosis? [Open an issue](https://github.com/pouya1364/subagent-doctor/is
 
 `cli/` holds a standalone version of the same checks as Python scripts
 (3.9+, standard library only). It is not part of the plugin; clone the repo
-to use it. It gives exact token totals over any number of runs, and redacts
-secrets in its output.
+to use it. It also finds agents blocked by a deny rule in your settings, gives
+exact token totals over any number of runs, and redacts secrets in its output.
 
 ```
 python3 cli/checkup.py [--since 30d] [--project TEXT] [--dirs DIR ...] [--json]
