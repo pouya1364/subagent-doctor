@@ -26,6 +26,9 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 | `duplicate-name` | error | Two files in the same folder with one name: only one loads. | rename one agent; only one of them loads |
 | `shadowed` | info | Same name at two levels: the higher-precedence one wins (see the subagent spec). The two files are identical. | rename one if you want both; otherwise this is expected |
 | `shadowed-differs` | warn | Same name at two levels, and the files differ. Edits to the copy that loses have no effect in this project, and nothing reports it. | copy the newer text into the file that wins, or delete or rename one of them |
+| `wrong-folder` | error | An agent file sits in a folder named agent, subagent or subagents. Only the folder named agents is read. | move the file to the agents folder next to it |
+| `wrong-extension` | error | An agent file in the agents folder is a text, YAML or other file. Only Markdown files with the short extension, md, are read. | rename the file so it ends in md |
+| `overrides-builtin` | info | The name is that of a built-in agent (claude, claude-code-guide, Explore, general-purpose, Plan, statusline-setup, web-fetch), so it replaces that agent. | rename it, unless you mean to replace the built-in agent |
 | `missing-description` | error | No `description:` means the file is skipped. | add description: Use when ... (one line) |
 | `description-multiline` | warn | Folded, literal or continued descriptions parse in full YAML but basic frontmatter parsers and older versions drop or cut them. | put the description on one line, in double quotes if it has a colon and space or a hash sign |
 | `description-length` | warn | Under 30 chars gives routing nothing to match; over 500 dilutes it. | keep the description between 30 and 500 characters |
@@ -37,10 +40,14 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 | `legacy-tool` | warn | Old name (Task, MultiEdit, LS, NotebookRead, TaskOutput). | use the current tool name |
 | `no-valid-tools` | error | If no entry in `tools` resolves, the subagent usually fails to launch. | list at least one real tool, or remove tools: to inherit all |
 | `tool-unavailable` | info | Subagents never get AskUserQuestion, plan-mode tools, ScheduleWakeup and a few others. | remove it; subagents never get this tool |
+| `tools-cancelled` | warn | Every tool in the tools field is also in `disallowedTools`, so the agent starts with no tools. Does not apply when `memory` is set. | remove the tools it needs from `disallowedTools` |
+| `disallowed-specifier` | warn | An entry in `disallowedTools` with a pattern in round brackets removes the whole tool, not only the matching calls. Does not apply to Agent. | remove the entry to keep the tool |
+| `missing-skill` | warn | A name in the `skills` field has no skill folder in the project, the home folder or an installed plugin. A missing skill is skipped without a message. Bundled skills have no folder, so say when you cannot be sure. | fix the name, install the skill, or remove it from the field |
+| `skill-without-tool` | warn | The body tells the agent to load a skill, but the tools field leaves out Skill and the `skills` field does not list it. | list the skill in the `skills` field, or add Skill to the tools field |
 | `tool-foreground-only` | info | Subagents run in the background by default, and background runs drop most tools outside the list in the subagent spec. | ask Claude to wait for the subagent when it needs this tool, or remove it |
 | `bad-model` | warn | Valid: sonnet, opus, haiku, fable, inherit or a full Claude model ID. | use sonnet, opus, haiku, fable, inherit or a full Claude model ID |
 | `bad-color` | warn | Valid: red, blue, green, yellow, purple, orange, pink, cyan. | use red, blue, green, yellow, purple, orange, pink or cyan |
-| `bad-value` | warn | Fields such as effort, memory and isolation take fixed values. | use one of the listed values |
+| `bad-value` | warn | Fields such as effort, memory and isolation take fixed values; `maxTurns` and `autoCompactWindow` take whole numbers. | use one of the listed values, or a whole number |
 | `plugin-ignored` | warn | Plugin agents ignore four fields that other agents may set (see the subagent spec). | remove it; plugin agents ignore this field |
 | `empty-body` | warn | The body is the agent's system prompt; empty means generic behavior. | write the agent's instructions below the frontmatter |
 | `body-too-long` | warn | Over 300 lines costs tokens on every launch. | move reference material out; keep instructions under 300 lines |

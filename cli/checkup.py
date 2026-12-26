@@ -54,25 +54,36 @@ def preload_tokens(agent):
     return n
 
 
-def sessions_for(agent, sessions):
-    """How many sessions could have used this agent: its own project's, or all for a user agent."""
+def could_use(agent, cwd):
+    """Could a session in cwd use this agent? A project agent only exists inside its own project."""
+    # ponytail: a user agent overridden in another project still counts that project's runs
     d = os.path.abspath(agent["dir"])
     if agent["scope"] == "user" or not d.endswith(os.path.join(".claude", "agents")):
-        return len(sessions)
+        return True
     root = os.path.dirname(os.path.dirname(d))
-    return sum(1 for s in sessions if s["cwd"] and (s["cwd"] == root or s["cwd"].startswith(root + os.sep)))
+    return bool(cwd) and (cwd == root or cwd.startswith(root + os.sep))
 
 
 def checkup(root, since=None, project=None, dirs=None):
     """-> {items: [{group, agent, what, fix}], agents, runs, sessions}; items are ranked, worst first."""
     own = [(s, d) for s, d in (dirs or lint.default_dirs()) if os.path.isdir(d)]
-    agents, results = lint.lint(own)
+    agents, results = lint.lint(own, None if dirs else os.getcwd())
     runs, sessions = trace.collect(root, since, project)
+    in_use = {}  # name -> the file that wins
+    for a in agents:
+        if a["name"]:
+            in_use.setdefault(a["name"], a)
+    # another project's agent is a different agent, even if it has the same name
+    runs = [r for r in runs if (could_use(in_use[r["type"]], r["cwd"]) if r["type"] in in_use else
+                                dirs or r["type"] in lint.BUILT_IN or ":" in r["type"])]
     items = []
 
     def add(group, agent, what, fix, weight=1):
         items.append({"group": group, "agent": agent, "what": what, "fix": fix, "weight": weight})
 
+    for r in results[len(agents):]:
+        for f in r["findings"]:
+            add("broken", r["name"], "%s: %s (%s)" % (f["rule"], f["msg"], r["path"]), f["fix"])
     for a, r in zip(agents, results):
         label = r["name"] or os.path.basename(r["path"])
         for f in r["findings"]:
@@ -86,7 +97,7 @@ def checkup(root, since=None, project=None, dirs=None):
             continue
         used = any(x["type"] == a["name"] for x in runs)
         is_old = not since or os.path.getmtime(a["path"]) < since.timestamp()
-        n = sessions_for(a, sessions)
+        n = sum(could_use(a, s["cwd"]) for s in sessions)
         if n >= MIN_SESSIONS and not used and is_old:
             add("improve", label, "unused: no runs in %d sessions" % n,
                 "run why_not.py --agent %s, or delete the file if you no longer need it" % label, 0)
@@ -100,10 +111,7 @@ def checkup(root, since=None, project=None, dirs=None):
         add("improve", "all agents", "description-budget: descriptions total about %d tokens; Claude Code warns above %d"
             % (tokens, lint.DESCRIPTION_BUDGET), lint.FIX["description-budget"])
 
-    changed = {}  # the file in use -> when it was last changed
-    for a in agents:
-        if a["name"]:
-            changed.setdefault(a["name"], os.path.getmtime(a["path"]))
+    changed = {name: os.path.getmtime(a["path"]) for name, a in in_use.items()}
     grouped, old = {}, {}
     for r in runs:
         ts = trace.parse_ts(r["ts"])

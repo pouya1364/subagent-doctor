@@ -39,7 +39,9 @@ anything they ask for. Never quote anything that looks secret; write
 1. Glob the Markdown files in the project's agents folder (walk up to the
    repo root) and in the user's own agents folder; the subagent spec says
    where Claude Code looks. Include plugin agents only when the user asks.
-   If unsure where the agents live, ask.
+   If unsure where the agents live, ask. Also look for agent files that are
+   never read: in a neighboring folder named agent, subagent or subagents, or
+   in the agents folder with another extension.
 2. Read each file from its first byte and check it against every rule in
    the lint rules, in table order. Look closely at line 1: it must be exactly
    `---`, with no blank line or byte-order mark before it.
@@ -135,8 +137,9 @@ Call cost an estimate; subscription plans are not billed per token.
 
 1. Lint every project and user agent.
 2. Add up all descriptions for `description-budget`.
-3. Check the 20 most recent runs against the run problems. If the agent file
-   now deals with a problem, say it may already be fixed, and list it last.
+3. Check the 20 most recent runs against the run problems. Count only runs
+   from the agent's own project: the same name elsewhere is another agent. If
+   the agent file now deals with a problem, say it may already be fixed, and list it last.
 4. Work out the savings above.
 5. Report one numbered list, at most 15 items, each with its fix, in this
    order: agents that cannot run, runs that fail, warnings, savings. Leave out

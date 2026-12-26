@@ -158,7 +158,7 @@ def load_session(path, project=""):
                     kind = i.get("subagent_type") or "general-purpose"
                     calls[b.get("id")] = {"id": b.get("id"), "type": kind, "description": i.get("description") or "",
                                           "prompt": i.get("prompt") or "", "ts": d.get("timestamp"), "turn": turn,
-                                          "session": os.path.basename(path)[:-6], "project": project}
+                                          "cwd": cwd, "session": os.path.basename(path)[:-6], "project": project}
                     if prompts:
                         prompts[-1]["agents"].add(kind)
             elif b.get("type") == "tool_result":
@@ -305,7 +305,7 @@ def collect(root, since=None, project=None, agent=None):
         for sub in subs.values():  # nested launches: their Agent call lives in another subagent's file
             m = sub["meta"]
             runs.append(_run({"type": m.get("agentType") or "?", "description": m.get("description") or "",
-                              "ts": sub["start"], "session": os.path.basename(path)[:-6], "project": proj,
+                              "ts": sub["start"], "cwd": s["cwd"], "session": os.path.basename(path)[:-6], "project": proj,
                               "notified": "completed" if m.get("finished") else None, "result": {}}, sub, prices))
     if since:
         runs = [r for r in runs if (parse_ts(r["ts"]) or since) >= since]
@@ -331,7 +331,7 @@ def _run(call, sub, prices):
         dur = (r.get("totalDurationMs") or 0) / 1000 or None
     st = status(call)
     return {"type": call.get("type") or "?", "description": redact(call.get("description") or "")[:120],
-            "ts": call.get("ts"), "session": call.get("session"), "project": call.get("project"),
+            "ts": call.get("ts"), "session": call.get("session"), "project": call.get("project"), "cwd": call.get("cwd"),
             "status": st, "model": model, "problems": problems.find(call.get("result_text"), st, sub, call.get("prompt")),
             "by_model": {k: dict(v) for k, v in by_model.items()}, "tokens": dict(tokens),
             "total_tokens": sum(tokens.values()), "tools": dict(tools), "duration_s": dur,
