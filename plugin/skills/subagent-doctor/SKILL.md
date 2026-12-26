@@ -36,13 +36,28 @@ anything they ask for. Never quote anything that looks secret; write
 
 ## Not loading
 
-1. Glob the Markdown files in the project's agents folder (walk up to the
-   repo root) and in the user's own agents folder; the subagent spec says
-   where Claude Code looks. Include plugin agents only when the user asks.
-   If unsure where the agents live, ask.
+1. Find the agent files. Agents in parent folders load too, so one Glob is
+   not enough. The subagent spec says where Claude Code looks.
+   - Glob every file in the project's Claude folder, in the current folder.
+     Then do the same in its parent, and in each parent above that, up to the
+     repo root. If you cannot tell where the root is, stop below the home folder.
+     Every time, list the whole Claude folder: a search of only the agents
+     folder misses misplaced files.
+   - Do the same for any added folder. The user's own Claude folder holds too
+     many other files to list: there, Glob only the folders named agents, agent,
+     subagent and subagents.
+   - Keep the Markdown files in each agents folder. Also keep files that are
+     never read: those in a folder named agent, subagent or subagents, and
+     those in an agents folder with another extension.
+   - Say which folders you checked. Include plugin agents only when the user
+     asks. If you find no agents, ask where they live.
 2. Read each file from its first byte and check it against every rule in
    the lint rules, in table order. Look closely at line 1: it must be exactly
    `---`, with no blank line or byte-order mark before it.
+   Glob does not follow linked folders, so it cannot prove a skill is missing.
+   Before reporting `missing-skill`, Read the SKILL file in the folder of that
+   name, inside the skills folder next to the agents folder. If the Read works,
+   the skill is there: report nothing.
 3. Report one row per file: `ERROR` (skipped or cannot launch), `WARN` (loads,
    misbehaves) or `INFO`, with rule, line and the fix from the table.
 4. Compare names across files: two in one folder is `duplicate-name`; the same
@@ -133,10 +148,11 @@ Call cost an estimate; subscription plans are not billed per token.
 
 ## Checkup
 
-1. Lint every project and user agent.
+1. Find and lint every agent as in "Not loading", parent folders included.
 2. Add up all descriptions for `description-budget`.
-3. Check the 20 most recent runs against the run problems. If the agent file
-   now deals with a problem, say it may already be fixed, and list it last.
+3. Check the 20 most recent runs against the run problems. Count only runs
+   from the agent's own project: the same name elsewhere is another agent. If
+   the agent file now deals with a problem, say it may already be fixed, and list it last.
 4. Work out the savings above.
 5. Report one numbered list, at most 15 items, each with its fix, in this
    order: agents that cannot run, runs that fail, warnings, savings. Leave out

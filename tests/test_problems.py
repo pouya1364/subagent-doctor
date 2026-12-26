@@ -179,7 +179,7 @@ class BlockedTest(Tmp):
             self.assertEqual([i["what"].split(":")[0] for i in items], want)
 
     def test_failures_older_than_the_agent_file_are_marked(self):
-        path = self.write("proj/.claude/agents/code-reviewer.md", "---\nname: code-reviewer\n"
+        path = self.write("home/.claude/agents/code-reviewer.md", "---\nname: code-reviewer\n"
                           "description: Use after code changes to review the diff for bugs\n---\nOnly review. Return a list.")
         dirs = lint.default_dirs(self.cwd)
         for day, group in (("2026-11-01", "failing"), ("2026-12-20", "improve")):  # the fixture run is from 2026-12-01
@@ -188,6 +188,52 @@ class BlockedTest(Tmp):
             items = checkup.checkup(TRANSCRIPTS, dirs=dirs)["items"]
             got = {i["group"] for i in items if i["agent"] == "code-reviewer" and "launch-failed" in i["what"]}
             self.assertEqual(got, {group})
+
+    def one(self, extra="", body="Only review. Return a list.", name="solo", where="proj/.claude/agents/solo.md"):
+        self.write(where, "---\nname: %s\ndescription: Use after code changes to review the diff for bugs\n%s---\n%s" % (name, extra, body))
+        with mock.patch("os.getcwd", return_value=self.cwd):
+            _, results = lint.lint([d for d in lint.default_dirs() if os.path.isdir(d[1])], self.cwd)
+        return {f["rule"] for r in results for f in r["findings"]}
+
+    def test_files_that_are_never_read(self):
+        self.assertEqual(self.one(where="proj/.claude/agent/solo.md"), {"wrong-folder"})
+        os.remove(os.path.join(self.tmp, "proj/.claude/agent/solo.md"))
+        self.assertEqual(self.one(where="proj/.claude/agents/solo.txt"), {"wrong-extension"})
+        self.write("proj/.claude/agents/solo.txt", "just notes")
+        self.write("proj/.claude/agent/readme.md", "# Notes, not an agent")
+        self.assertEqual(self.one(), set())
+
+    def test_settings_that_quietly_do_nothing(self):
+        load = "Load the `patterns` skill first. Return a list."
+        for extra, body, want in [
+                ("tools: Read\ndisallowedTools: Read\n", "", {"tools-cancelled"}),
+                ("tools: Read\ndisallowedTools: Read\nmemory: user\n", "", set()),
+                ("disallowedTools: Bash(git push *)\n", "", {"disallowed-specifier"}),
+                ("disallowedTools: Bash, Agent(helper)\n", "", set()),
+                ("maxTurns: many\n", "", {"bad-value"}), ("maxTurns: 0\n", "", {"bad-value"}), ("maxTurns: 20\n", "", set()),
+                ("skills: patterns\n", "", {"missing-skill"}),
+                ("tools: Read\n", load, {"skill-without-tool"}),
+                ("tools: Read, Skill\n", load, set()), ("", load, set()),
+                ("tools: Read\n", "Never " + load.lower(), set())]:
+            self.assertEqual(self.one(extra, "Only review. Return a list. " + body), want, (extra, body))
+        self.write("home/.claude/skills/patterns/SKILL.md", "x")
+        self.assertEqual(self.one("tools: Read\nskills: patterns\n", "Only review. " + load), set())
+
+    def test_name_of_a_builtin_agent(self):
+        self.assertIn("overrides-builtin", self.one(name="Explore"))
+
+    def test_runs_of_a_same_named_agent_elsewhere_do_not_count(self):
+        self.one()
+        launch = {"type": "tool_use", "id": "t1", "name": "Agent", "input": {"subagent_type": "solo", "prompt": "p"}}
+        failed = {"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "boom"}
+        for cwd, want in ((self.cwd + "-other", 0), (self.cwd, 1), (os.path.join(self.cwd, "src"), 1)):
+            rows = [dict(line(k, [b], "2099-01-01T00:00:00Z"), isSidechain=False, cwd=cwd) for k, b in (("assistant", launch), ("user", failed))]
+            self.write("logs/p/s.jsonl", "\n".join(map(json.dumps, rows)))
+            items = checkup.checkup(os.path.join(self.tmp, "logs"), dirs=lint.default_dirs(self.cwd))["items"]
+            self.assertEqual(sum("launch-failed" in i["what"] for i in items), want, cwd)
+        os.remove(os.path.join(self.cwd, ".claude/agents/solo.md"))
+        with mock.patch("os.getcwd", return_value=self.cwd):  # not defined here at all
+            self.assertEqual(checkup.checkup(os.path.join(self.tmp, "logs"))["items"], [])
 
     def test_disabled_plugins_are_ignored(self):
         for name in ("on", "off"):

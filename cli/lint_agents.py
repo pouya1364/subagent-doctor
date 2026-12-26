@@ -41,6 +41,8 @@ IN_BACKGROUND = set("""Agent Read Grep Glob LSP Bash PowerShell Edit Write Noteb
 Skill ToolSearch EnterWorktree ExitWorktree Monitor TaskStop SendMessage Artifact ListPlugins ListSkills SearchPlugins
 SearchSkills REPL SubagentHandback""".split())  # background runs, the default, drop other built-in tools
 DESCRIPTION_BUDGET = 15000  # estimated tokens for all agents together; Claude Code warns above this
+BUILT_IN = {"claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup", "web-fetch"}
+NEAR_FOLDERS = ("agent", "subagent", "subagents")  # beside the real folder, agents
 PLUGIN_IGNORED = {"permissionMode", "mcpServers", "hooks", "initialPrompt"}
 
 TRIGGER = re.compile(r"(?i)\buse (it |this (agent )?|me )?(when|whenever|for|to|after|before|proactively|immediately)\b|"
@@ -53,6 +55,8 @@ STOP = re.compile(r"(?i)\breturn\b|\breport (back|to)\b|\bwhen (you are |you're 
                   r"\byour (reply|response|report)\b")
 SPAWNS = re.compile(r"(?i)\b(spawn|launch|dispatch|delegate to|hand off to|start)\s+(an?\s+|another\s+|the\s+)?"
                     r"([\w-]+\s+)?(sub-?agents?|agents?)\b|\b(use|call|with|via|through) the Agent tool\b(?!['’])")
+
+LOADS_SKILL = re.compile(r"(?i)(\b(?:not|never|don't)\s+)?\b(?:load|invoke|use|run)\s+the\s+[`\"'*]+([\w:-]+)[`\"'*]+(?:'s)?\s+skill\b")
 
 FIX = {  # rule -> one-line fix (same text as references/lint-rules.md)
     "bom": "save the file as UTF-8 without BOM",
@@ -77,6 +81,13 @@ FIX = {  # rule -> one-line fix (same text as references/lint-rules.md)
     "duplicate-name": "rename one agent; only one of them loads",
     "shadowed": "rename one if you want both; otherwise this is expected",
     "shadowed-differs": "copy the newer text into the file that wins, or delete or rename one of them",
+    "wrong-folder": "move the file to the agents folder next to it",
+    "wrong-extension": "rename the file so it ends in .md",
+    "overrides-builtin": "rename it, unless you mean to replace the built-in agent",
+    "missing-skill": "fix the name, install the skill, or remove it from skills:",
+    "skill-without-tool": "add skills: with that name, or add Skill to tools",
+    "tools-cancelled": "remove the tools it needs from disallowedTools",
+    "disallowed-specifier": "remove the entry to keep the tool, and block the command with a deny rule in your settings",
     "missing-description": "add description: Use when ... (one line)",
     "description-multiline": "put the description on one line, in double quotes if it has ': ' or '#'",
     "description-length": "keep the description between 30 and 500 characters",
@@ -91,7 +102,7 @@ FIX = {  # rule -> one-line fix (same text as references/lint-rules.md)
     "tool-foreground-only": "ask Claude to wait for the subagent when it needs this tool, or remove it",
     "bad-model": "use sonnet, opus, haiku, fable, inherit or a full claude-... model ID",
     "bad-color": "use red, blue, green, yellow, purple, orange, pink or cyan",
-    "bad-value": "use one of the listed values",
+    "bad-value": "use one of the listed values, or a whole number",
     "plugin-ignored": "remove it; plugin agents ignore this field",
     "empty-body": "write the agent's instructions below the frontmatter",
     "body-too-long": "move reference material out; keep instructions under 300 lines",
@@ -122,8 +133,8 @@ def default_dirs(cwd=None, plugins=False):
     return out
 
 
-def settings_files(cwd=None):
-    """Settings files that apply in cwd, nearest first, user's last. Managed settings are not read."""
+def config_dirs(cwd=None):
+    """The .claude folders that apply in cwd, nearest first, user's last. They may not exist."""
     dirs, d = [], os.path.abspath(cwd or os.getcwd())
     while True:
         dirs.append(d)
@@ -132,7 +143,12 @@ def settings_files(cwd=None):
         d = os.path.dirname(d)
     if home() not in dirs:
         dirs.append(home())
-    out = [os.path.join(d, ".claude", f) for d in dirs for f in ("settings.local.json", "settings.json")]
+    return [os.path.join(d, ".claude") for d in dirs]
+
+
+def settings_files(cwd=None):
+    """Settings files that apply in cwd, nearest first, user's last. Managed settings are not read."""
+    out = [os.path.join(d, f) for d in config_dirs(cwd) for f in ("settings.local.json", "settings.json")]
     return [p for p in out if os.path.isfile(p)]
 
 
@@ -210,6 +226,45 @@ def load(dirs):
     return agents
 
 
+def _read(path):
+    """Parsed frontmatter if this file looks like an agent, else None."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            fm = fmparse.parse(fh.read())["fm"] or {}
+    except OSError:
+        return None
+    return fm if fm.get("name") and fm.get("description") else None
+
+
+def strays(dirs, cwd=None):
+    """Agent files that never load because of where they are or how they are named -> lint results."""
+    own = [d for s, d in dirs if not s.startswith("plugin:")]
+    bases = {os.path.dirname(os.path.abspath(d)) for d in own if os.path.basename(os.path.abspath(d)) == "agents"}
+    bases |= set(config_dirs(cwd)) if cwd else set()
+    found = [(p, "wrong-folder", "it is in the folder %r, which is not read" % n) for b in sorted(bases)
+             for n in NEAR_FOLDERS for p in sorted(glob.glob(os.path.join(b, n, "**", "*.md"), recursive=True))]
+    found += [(p, "wrong-extension", "only files ending in .md are read") for d in own for ext in ("txt", "markdown", "mdx", "yaml", "yml")
+              for p in sorted(glob.glob(os.path.join(d, "**", "*." + ext), recursive=True))]
+    out = []
+    for path, rule, msg in found:
+        fm = _read(path)
+        if fm:
+            out.append({"path": path, "scope": "not read", "name": str(fm["name"]), "findings": [
+                {"sev": "error", "rule": rule, "line": 0, "msg": msg}]})
+    return out
+
+
+def skill_exists(name, agent):
+    """Is there a skill of this name in the project, home or an installed plugin?"""
+    last = name.split(":")[-1]
+    bases = [os.path.dirname(agent["dir"])] + config_dirs()
+    if any(os.path.isfile(os.path.join(b, "skills", last, "SKILL.md")) for b in bases):
+        return True
+    plugins = os.path.join(home(), ".claude", "plugins")
+    return any(glob.glob(os.path.join(plugins, *parts, "skills", glob.escape(last), "SKILL.md"))
+               for parts in (("cache", "*", "*", "*"), ("synced", "*", "*")))
+
+
 def _desc(fm):
     d = fm.get("description")
     return d if isinstance(d, str) else ""
@@ -260,7 +315,10 @@ def check(agent):
         add("error", "bad-name", "name %r starts with '-', contains ':' or is too long, so the file is skipped" % name)
     else:
         if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name):
-            add("info", "name-style", "name %r is not lowercase-kebab-case" % name)
+            if name not in BUILT_IN:
+                add("info", "name-style", "name %r is not lowercase-kebab-case" % name)
+        if name in BUILT_IN and not plugin:
+            add("info", "overrides-builtin", "it replaces the built-in agent %r" % name)
         stemname = os.path.splitext(os.path.basename(agent["path"]))[0]
         if stemname != name:
             add("info", "name-filename", "file is %s.md but name is %r (allowed: name decides)" % (stemname, name))
@@ -309,6 +367,17 @@ def check(agent):
         base = t.split("(", 1)[0].strip()
         if not (base in TOOLS or base in LEGACY_TOOLS or base.startswith("mcp__")):
             add("warn", "unknown-tool", "unknown tool %r in disallowedTools" % base)
+        elif "(" in t and base != "Agent":
+            add("warn", "disallowed-specifier", "%s removes %s completely, not only the matching calls" % (t, base))
+    denied = {t.split("(", 1)[0].strip() for t in fmparse.as_list(fm.get("disallowedTools"))}
+    listed = {t.split("(", 1)[0].strip() for t in tools}
+    if listed and listed <= denied and not fm.get("memory"):  # memory adds file tools
+        add("warn", "tools-cancelled", "disallowedTools removes every tool in tools:, so it starts with none")
+    skills = fmparse.as_list(fm.get("skills"))
+    for s in skills:
+        if not skill_exists(s, agent):
+            add("warn", "missing-skill", "skill %r was not found in the project, home or plugins, and a missing skill "
+                "is skipped without a message (bundled skills cannot be checked)" % s)
 
     model = fm.get("model")
     if model is not None and not (isinstance(model, str) and (model in MODELS or re.fullmatch(r"claude-[a-z0-9.-]+", model))):
@@ -320,7 +389,16 @@ def check(agent):
         if fm.get(k) is not None and fm[k] not in allowed:
             add("warn", "bad-value", "%s %r is not one of: %s" % (k, fm[k], ", ".join(sorted(allowed))))
 
+    for k, low in (("maxTurns", 1), ("autoCompactWindow", 100000)):
+        if fm.get(k) is not None and not (re.fullmatch(r"\d+", str(fm[k])) and int(fm[k]) >= low):
+            add("warn", "bad-value", "%s %r is not a whole number of %d or more" % (k, fm[k], low))
+
     body = p["body"].strip()
+    if "Skill" in denied or (listed and not listed & {"Skill", "*"}):
+        have = {s.split(":")[-1] for s in skills}
+        want = {m.group(2) for m in LOADS_SKILL.finditer(body) if not m.group(1)}
+        for s in sorted(w for w in want if w.split(":")[-1] not in have):
+            add("warn", "skill-without-tool", "told to load the skill %r, but it has no Skill tool" % s)
     n = len(body.splitlines())
     if not body:
         add("warn", "empty-body", "no instructions below the frontmatter")
@@ -378,16 +456,16 @@ def cross_check(agents):
     return out
 
 
-def lint(dirs):
+def lint(dirs, cwd=None):
+    """-> (agents, results). Results start with one per agent, in order; files that never load follow."""
     agents = load(dirs)
     extra = cross_check(agents)
-    results = []
-    for a in agents:
-        f = check(a) + extra.get(a["path"], [])
-        for x in f:
+    results = [{"path": a["path"], "scope": a["scope"], "name": a["name"],
+                "findings": check(a) + extra.get(a["path"], [])} for a in agents] + strays(dirs, cwd)
+    for r in results:
+        for x in r["findings"]:
             x["fix"] = FIX.get(x["rule"], "")
             x["msg"] = redact(x["msg"])
-        results.append({"path": a["path"], "scope": a["scope"], "name": a["name"], "findings": f})
     return agents, results
 
 
@@ -417,10 +495,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
     dirs = [("custom", d) for d in args.dirs] if args.dirs else default_dirs(plugins=args.plugins)
     dirs = [(s, d) for s, d in dirs if os.path.isdir(d)]
-    if not dirs:
+    cwd = None if args.dirs else os.getcwd()
+    if not dirs and not (cwd and strays([], cwd)):
         print("No agents folder found (looked for .claude/agents in this project and your home folder).", file=sys.stderr)
         return 2
-    agents, results = lint(dirs)
+    agents, results = lint(dirs, cwd)
     if args.json:
         print(json.dumps({"dirs": [d for _, d in dirs], "results": results,
                           "description_tokens": description_tokens(agents)}, indent=2))
