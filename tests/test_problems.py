@@ -294,6 +294,12 @@ class LintGroupsTest(Tmp):
                           ("Use the Agent tool for each file.", True), ("Launch a reviewer agent.", True)]:
             self.assertEqual(bool(lint.SPAWNS.search(body)), hit, body)
 
+    def test_output_instructions_are_recognized(self):
+        for body, hit in [("## Output\nA table.", True), ("# Final report\nx", True), ("Only read. Report findings as a list.", True),
+                          ("- Report exactly which files you edited.", True), ("Only read the sales report and the output folder.", False),
+                          ("If it is a blocker: report it.", False), ("Only read.", False)]:
+            self.assertEqual(bool(lint.STOP.search(body)), hit, body)
+
     def test_foreground_only_tool(self):
         self.agent("cron", "Use when a scheduled job must be created or listed", "tools: Read, CronCreate\n")
         self.assertIn("tool-foreground-only", [f["rule"] for f in self.lint()[1][0]["findings"]])

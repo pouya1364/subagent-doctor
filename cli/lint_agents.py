@@ -52,7 +52,8 @@ SCOPE = re.compile(r"(?i)\byou are\b|\byour (job|role|task|goal|purpose|responsi
                    r"\bscope\b|\bresponsib|\bdo not\b|\bnever\b")
 STOP = re.compile(r"(?i)\breturn\b|\breport (back|to)\b|\bwhen (you are |you're )?(done|finished|complete)|\bstop\b|"
                   r"\bhand ?back\b|\bsummar|\bfinal (answer|report|message|output)|\boutput format\b|\brespond with\b|"
-                  r"\byour (reply|response|report)\b")
+                  r"\byour (reply|response|report)\b|(?m:^#+ *(final )?(output|report|response)\b)|"
+                  r"(?m:(^[ \t]*([-*]|\d+\.)?[ \t]*|\. )report )")
 SPAWNS = re.compile(r"(?i)\b(spawn|launch|dispatch|delegate to|hand off to|start)\s+(an?\s+|another\s+|the\s+)?"
                     r"([\w-]+\s+)?(sub-?agents?|agents?)\b|\b(use|call|with|via|through) the Agent tool\b(?!['’])")
 
