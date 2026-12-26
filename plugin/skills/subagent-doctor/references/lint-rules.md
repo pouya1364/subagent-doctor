@@ -24,7 +24,8 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 | `name-style` | info | Allowed, but lowercase-kebab-case is the convention and easier to type. | use lowercase words joined by hyphens, for example code-reviewer |
 | `name-filename` | info | Allowed: `name:` decides identity. Mentioned because people look for the file by name. | rename the file after the agent's name so it is easy to find (optional) |
 | `duplicate-name` | error | Two files in the same folder with one name: only one loads. | rename one agent; only one of them loads |
-| `shadowed` | info | Same name at two levels: the higher-precedence one wins (see the subagent spec). | rename one if you want both; otherwise this is expected |
+| `shadowed` | info | Same name at two levels: the higher-precedence one wins (see the subagent spec). The two files are identical. | rename one if you want both; otherwise this is expected |
+| `shadowed-differs` | warn | Same name at two levels, and the files differ. Edits to the copy that loses have no effect in this project, and nothing reports it. | copy the newer text into the file that wins, or delete or rename one of them |
 | `missing-description` | error | No `description:` means the file is skipped. | add description: Use when ... (one line) |
 | `description-multiline` | warn | Folded, literal or continued descriptions parse in full YAML but basic frontmatter parsers and older versions drop or cut them. | put the description on one line, in double quotes if it has a colon and space or a hash sign |
 | `description-length` | warn | Under 30 chars gives routing nothing to match; over 500 dilutes it. | keep the description between 30 and 500 characters |

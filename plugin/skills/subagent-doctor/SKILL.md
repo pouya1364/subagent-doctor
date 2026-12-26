@@ -46,7 +46,8 @@ anything they ask for. Never quote anything that looks secret; write
 3. Report one row per file: `ERROR` (skipped or cannot launch), `WARN` (loads,
    misbehaves) or `INFO`, with rule, line and the fix from the table.
 4. Compare names across files: two in one folder is `duplicate-name`; the same
-   name at project and user level is `shadowed` (project wins).
+   name at project and user level is `shadowed` (project wins), or
+   `shadowed-differs` when the two files are not the same. Say which file wins.
 
 If every file is clean but the agent is still missing, check the session's
 own list (see "Which agents were loaded" in the transcript format). A new
@@ -134,7 +135,8 @@ Call cost an estimate; subscription plans are not billed per token.
 
 1. Lint every project and user agent.
 2. Add up all descriptions for `description-budget`.
-3. Check the 20 most recent runs against the run problems.
+3. Check the 20 most recent runs against the run problems. If the agent file
+   now deals with a problem, say it may already be fixed, and list it last.
 4. Work out the savings above.
 5. Report one numbered list, at most 15 items, each with its fix, in this
    order: agents that cannot run, runs that fail, warnings, savings. Leave out
