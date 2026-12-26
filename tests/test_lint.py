@@ -41,9 +41,9 @@ class LintTest(unittest.TestCase):
             "no-name.md": ("error", "missing-name"),
             "colon-name.md": ("error", "bad-name"),
             "unclosed-quote.md": ("error", "yaml-unclosed-quote"),
-            "tab.md": ("error", "yaml-tab"),
-            "dupkey.md": ("error", "yaml-duplicate-key"),
-            "bom.md": ("error", "bom"),
+            "tab.md": ("warn", "yaml-tab"),
+            "dupkey.md": ("warn", "yaml-duplicate-key"),
+            "bom.md": ("warn", "bom"),
             "no-tools.md": ("error", "no-valid-tools"),
             "folded.md": ("warn", "description-multiline"),
             "colon-desc.md": ("warn", "yaml-colon"),
@@ -60,6 +60,34 @@ class LintTest(unittest.TestCase):
         self.assertTrue({"unknown-tool", "legacy-tool", "bad-model", "bad-color", "unknown-field", "bad-value"} <= r, r)
         msgs = " ".join(f["msg"] for f in self.bad["bad-values.md"]["findings"])
         self.assertIn("did you mean 'description'", msgs)
+
+    def test_errors_match_what_really_loads(self):
+        """Each file was put in a project, and the agents listed by a 2.1.348 session were compared."""
+        name, desc = "name: x\n", "description: Use when the user asks for this to be done\n"
+        loads = ["tools:\n- Read\n- Grep\n", "tools: [\n  Read,\n  Grep\n]\n", "tools: [Read, Grep\n", "tools:\n\t- Read\n",
+                 "tools: Agent(worker, researcher), Read\n", "color: [red]\n", "effort:\n  a: b\n", "tools: []\n", "tools:\n",
+                 "model: haiku\nmodel: sonnet\n", "model: sonnet[1m]\n", "\t\n", "maxTurns: many\n", "experimental: {a: b\n"]
+        skipped = ["just words\n", "tools\n", "model:haiku\n", "color: 'red\n", 'color: "red" x\n', "\n  foo: 1\n"]
+        cases = [(name + desc + x, True) for x in loads] + [(name + desc + x, False) for x in skipped]
+        cases += [("name: %s\n%s" % (v, desc), ok) for v, ok in [
+            ("123", False), ("1.5", False), ("1e3", False), ("0x1F", False), ("007", False), ("true", False), ("False", False),
+            ("null", False), ("~", False), ('"123"', True), ("yes", True), ("on", True), ("1.2.3", True), ("2026-01-01", True), ("x # note", True)]]
+        cases += [(name + "description: %s\n" % v, ok) for v, ok in [
+            ("123", False), ("true", False), ("[a, b]", False), ("\n  a: b", False), ("|\n\tUse when this is done", False),
+            ("Use when this\n\tis done", True), ("Use when: this is done", True), ("Use when: this\n  is done", False), ("Use when done.\n  Example: foo", False),
+            ("Use when this\n  # note: here", True), ("Use when this\n  needs http://x.y now", True), ("[Use when this is done", True)]]
+        cases += [('"name": x\n' + desc, True), ("  name: x\n  description: Use when this is needed\n", True), ("  name: x\n" + desc, False)]
+        for text, ok in cases:
+            a = {"path": "/p/x.md", "scope": "project", "dir": "/p", "parsed": fmparse.parse("---\n" + text + "---\nx")}
+            a["fm"] = a["parsed"]["fm"]
+            found = lint.check(a)
+            self.assertEqual(not lint.is_skipped(found), ok, (text, found))
+        self.assertTrue(lint.is_skipped(fmparse.parse("\n---\n" + name + desc + "---\nx")["issues"]))
+        self.assertFalse(lint.is_skipped(fmparse.parse("\ufeff---\n" + name + desc + "---\nx")["issues"]))
+
+    def test_commas_inside_brackets_do_not_split(self):
+        self.assertEqual(fmparse.as_list("Agent(a, b), Read"), ["Agent(a, b)", "Read"])
+        self.assertEqual(fmparse.parse("---\nt: [\"Bash(a, b)\", 'Read']\n---")["fm"]["t"], ["Bash(a, b)", "Read"])
 
     def test_colon_in_description_still_parses_whole_value(self):
         with open(os.path.join(AGENTS, "bad", "colon-desc.md")) as fh:

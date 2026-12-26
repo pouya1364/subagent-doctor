@@ -4,28 +4,29 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 
 | rule | severity | why | fix |
 |---|---|---|---|
-| `bom` | error | An invisible byte-order mark makes the first line not exactly `---`. | save the file as UTF-8 without BOM |
+| `bom` | warn | An invisible byte-order mark sits before the first line. Claude Code 2.1 recovers; other tools and older versions may not. | save the file as UTF-8 without BOM |
 | `blank-above` | error | Frontmatter must start on line 1; otherwise there is no name and the file is skipped. | delete the blank lines so --- is the very first line |
 | `no-frontmatter` | error | Without frontmatter the file has no name and is treated as documentation. | start the file with ---, name:, description:, --- |
 | `unclosed` | error | No closing `---`, so the frontmatter never ends. | add a line with only --- after the last frontmatter field |
-| `yaml-tab` | error | YAML forbids tabs for indentation; the file fails to parse. | indent with spaces |
-| `yaml-indent` | error | An indented line with no key above it is invalid YAML. | remove the indentation or attach the line to the key above |
+| `yaml-tab` | error | YAML forbids tabs for indentation. Inside a folded or literal block the file fails to parse. Elsewhere Claude Code 2.1 recovers, so there it is only a warn. | indent with spaces |
+| `yaml-indent` | error | An indented line with no key above it is invalid YAML. Fine when every line is indented alike. | remove the indentation or attach the line to the key above |
 | `yaml-syntax` | error | A line that is not `key: value` is invalid YAML. | write each field as 'key: value' on its own line |
-| `yaml-duplicate-key` | error | Strict YAML rejects repeated keys. | keep one copy of the key |
+| `yaml-duplicate-key` | warn | Claude Code uses the last one and ignores the others without a message. | keep one copy of the key |
 | `yaml-unclosed-quote` | error | An opening quote that never closes is invalid YAML. | close the quote, or remove it |
 | `yaml-after-quote` | error | Text after a closing quote is invalid YAML. | move the text inside the quotes |
-| `yaml-unclosed-flow` | error | An unclosed square or curly bracket is invalid YAML. | close the bracket, or write the list as plain comma-separated words |
+| `yaml-unclosed-flow` | warn | The file loads, but the bracket becomes part of the first entry, so that entry is not recognized. | close the bracket, or write the list as plain comma-separated words |
+| `yaml-not-text` | error | A `name` or `description` that is a bare number, true, false, null, or a nested field is not text, so the file is skipped. | wrap the value in double quotes, or use a real word |
 | `yaml-reserved` | warn | Values starting with an at sign, a backtick, a percent sign, an asterisk, or a dash and space are rejected by strict YAML; Claude Code may or may not recover. | wrap the whole value in double quotes |
 | `yaml-anchor-tag` | warn | Values starting with an ampersand or an exclamation mark are read as YAML anchors or tags, not text. | wrap the whole value in double quotes |
-| `yaml-comment` | warn | A space followed by a hash sign starts a comment, so the rest of the value is dropped. | wrap the whole value in double quotes so the hash sign is kept |
-| `yaml-colon` | warn | Strict YAML rejects an unquoted `: ` in a value. Claude Code 2.1 was seen loading such a file with the full description; other tools and older versions may not. | wrap the whole value in double quotes |
+| `yaml-comment` | warn | A space followed by a hash sign starts a comment, so the rest of the description is dropped. In other fields a comment is fine. | wrap the whole value in double quotes so the hash sign is kept |
+| `yaml-colon` | warn | Strict YAML rejects an unquoted `: ` in a value. Claude Code 2.1 was seen loading such a file with the full description; other tools and older versions may not. An **error** when the value also runs over several lines, or an indented field sits below it: then the file is skipped. | wrap the whole value in double quotes |
 | `missing-name` | error | No `name:` means the file is treated as documentation. | add name: your-agent-name |
 | `bad-name` | error | Names starting with `-`, containing `:` or over 256 chars are skipped. | use a name without ':' that does not start with '-', at most 256 chars |
 | `name-style` | info | Allowed, but lowercase-kebab-case is the convention and easier to type. | use lowercase words joined by hyphens, for example code-reviewer |
 | `name-filename` | info | Allowed: `name:` decides identity. Mentioned because people look for the file by name. | rename the file after the agent's name so it is easy to find (optional) |
-| `duplicate-name` | error | Two files in the same folder with one name: only one loads. | rename one agent; only one of them loads |
+| `duplicate-name` | error | Two files in the same folder with one name: only one loads. Count only files without errors: a skipped file overrides nothing. | rename one agent; only one of them loads |
 | `shadowed` | info | Same name at two levels: the higher-precedence one wins (see the subagent spec). The two files are identical. | rename one if you want both; otherwise this is expected |
-| `shadowed-differs` | warn | Same name at two levels, and the files differ. Edits to the copy that loses have no effect in this project, and nothing reports it. | copy the newer text into the file that wins, or delete or rename one of them |
+| `shadowed-differs` | warn | Same name at two levels, and the files differ. Edits to the copy that loses have no effect in this project, and nothing reports it. If the higher one has an error, it is skipped and the other one loads. | copy the newer text into the file that wins, or delete or rename one of them |
 | `wrong-folder` | error | An agent file sits in a folder named agent, subagent or subagents. Only the folder named agents is read. | move the file to the agents folder next to it |
 | `wrong-extension` | error | An agent file in the agents folder is a text, YAML or other file. Only Markdown files with the short extension, md, are read. | rename the file so it ends in md |
 | `overrides-builtin` | info | The name is that of a built-in agent (claude, claude-code-guide, Explore, general-purpose, Plan, statusline-setup, web-fetch), so it replaces that agent. | rename it, unless you mean to replace the built-in agent |
@@ -38,6 +39,7 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 | `unknown-field` | warn | Unrecognized fields are silently ignored, often a typo such as `descripton`. | fix the spelling; unknown fields are silently ignored |
 | `unknown-tool` | warn | An unknown tool name gives the agent nothing. | use a name from the tools list in the subagent spec |
 | `legacy-tool` | warn | Old name (Task, MultiEdit, LS, NotebookRead, TaskOutput). | use the current tool name |
+| `empty-tools` | warn | A tools field that is present but empty gives the agent every tool, not none. | remove the field if you want all tools, or list the ones it needs |
 | `no-valid-tools` | error | If no entry in `tools` resolves, the subagent usually fails to launch. | list at least one real tool, or remove tools: to inherit all |
 | `tool-unavailable` | info | Subagents never get AskUserQuestion, plan-mode tools, ScheduleWakeup and a few others. | remove it; subagents never get this tool |
 | `tools-cancelled` | warn | Every tool in the tools field is also in `disallowedTools`, so the agent starts with no tools. Does not apply when `memory` is set. | remove the tools it needs from `disallowedTools` |
@@ -45,7 +47,7 @@ Check each agent file against these rules. **error** = Claude Code skips the fil
 | `missing-skill` | warn | A name in the `skills` field has no skill folder in the project, the home folder or an installed plugin. A missing skill is skipped without a message. A skill folder can be a link, which Glob does not follow: before reporting, try to Read the SKILL file at each expected place. Bundled skills have no folder, so say when you cannot be sure. | fix the name, install the skill, or remove it from the field |
 | `skill-without-tool` | warn | The body tells the agent to load a skill, but the tools field leaves out Skill and the `skills` field does not list it. | list the skill in the `skills` field, or add Skill to the tools field |
 | `tool-foreground-only` | info | Subagents run in the background by default, and background runs drop most tools outside the list in the subagent spec. | ask Claude to wait for the subagent when it needs this tool, or remove it |
-| `bad-model` | warn | Valid: sonnet, opus, haiku, fable, inherit or a full Claude model ID. | use sonnet, opus, haiku, fable, inherit or a full Claude model ID |
+| `bad-model` | warn | Valid: sonnet, opus, haiku, fable, inherit or a full Claude model ID, also with a long-context or cloud provider marking. | use sonnet, opus, haiku, fable, inherit or a full Claude model ID |
 | `bad-color` | warn | Valid: red, blue, green, yellow, purple, orange, pink, cyan. | use red, blue, green, yellow, purple, orange, pink or cyan |
 | `bad-value` | warn | Fields such as effort, memory and isolation take fixed values; `maxTurns` and `autoCompactWindow` take whole numbers. | use one of the listed values, or a whole number |
 | `plugin-ignored` | warn | Plugin agents ignore four fields that other agents may set (see the subagent spec). | remove it; plugin agents ignore this field |

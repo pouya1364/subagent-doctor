@@ -78,7 +78,9 @@ subagent) have a `toolUseId` that is not in the main session.
 
 The main session records the list Claude saw, in a system reminder that
 starts `Available agent types for the Agent tool:`, one `- name: description`
-line per agent.
+line per agent. Newer versions store it on a line of type `agent_listing_delta`:
+the first holds the full list, later ones only the names in `addedTypes` and
+`removedTypes`. Other lines may quote such a list; ignore those.
 
 This is ground truth for "did my agent load in that session": if the name is
 missing there, it did not load (or was overridden). The last list in a session

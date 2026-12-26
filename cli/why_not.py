@@ -72,12 +72,20 @@ def diagnose(name, prompt=None, session=None, root=None, dirs=None):
         s = trace.load_session(path)
         s["path"] = path
     cwd = s["cwd"] if s and s.get("cwd") else None
+    here = (cwd or os.getcwd()) if dirs is None else None
     if dirs is None:
         dirs = lint.default_dirs(cwd, plugins=True)
     dirs = [(sc, d) for sc, d in dirs if os.path.isdir(d)]
-    agents, results = lint.lint(dirs)
+    agents, results = lint.lint(dirs, here)
+    broken = {r["path"] for r in results if lint.is_skipped(r["findings"])}
     matches, close = find_agent(agents, name)
     out = {"agent": name, "dirs": [d for _, d in dirs], "hint": "Routing is model-driven; scores are hints, not guarantees."}
+    matches.sort(key=lambda a: a["path"] in broken)  # a skipped file overrides nothing
+    stray = next((r for r in results[len(agents):] if r["name"] == name), None)
+    if stray and not matches:
+        out.update(verdict="not-loading", file=stray["path"], scope=stray["scope"], reason="the file is never read", fix=[
+            "%s: %s -> %s" % (f["rule"], f["msg"], f["fix"]) for f in stray["findings"]])
+        return out
     if not matches:
         out.update(verdict="not-found", reason="no agent file in these folders has name: %s" % name, did_you_mean=close)
         return out
@@ -85,6 +93,9 @@ def diagnose(name, prompt=None, session=None, root=None, dirs=None):
     out["file"], out["scope"] = target["path"], target["scope"]
     if len(matches) > 1:
         out["note"] = "%d files define this name; the %s one wins: %s" % (len(matches), target["scope"], target["path"])
+        skipped = [a["path"] for a in matches[1:] if a["path"] in broken]
+        if skipped and target["path"] not in broken:
+            out["note"] += "; skipped because of errors: " + ", ".join(skipped)
     findings = next(r["findings"] for r in results if r["path"] == target["path"])
     errors = [f for f in findings if f["sev"] == "error"]
     out["lint"] = findings
@@ -103,10 +114,10 @@ def diagnose(name, prompt=None, session=None, root=None, dirs=None):
     sessions = [s] if s else [dict(trace.load_session(p, proj), path=p)
                               for proj, p in trace.session_files(root, since=trace.parse_since("90d"))]
     launches = [c for x in sessions for c in x["calls"].values()
-                if c["type"] == target["name"] or c["type"].endswith(":" + name)]
+                if lint.could_use(target, c["cwd"]) and (c["type"] == target["name"] or c["type"].endswith(":" + name))]
     listed = [x for x in sessions if x.get("loaded") is not None]
     out["launched"] = len(launches)
-    if s and s.get("loaded") is not None and target["name"] not in s["loaded"]:
+    if s and s.get("loaded") is not None and not trace.is_listed(target["name"], s["loaded"]):
         out["loaded_in_session"] = False
     elif s and s.get("loaded") is not None:
         out["loaded_in_session"] = True

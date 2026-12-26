@@ -2,14 +2,16 @@
 
 Covers the YAML subset agent files use: `key: value` scalars, quoted strings,
 block and flow lists, block scalars (| >) and nested maps (kept as raw text).
-Errors are what stops Claude Code loading the file. Value-level problems that
-strict YAML rejects but Claude Code 2.1 was seen to recover from (an unquoted
-': ' in a description) are warnings. It is deliberately not a full YAML implementation.
+Errors are what stops Claude Code loading the file, as seen with version 2.1.348.
+Problems that strict YAML rejects but Claude Code recovers from (an unquoted
+': ' in a description, a repeated key, most tabs) are warnings. It is deliberately not a full YAML implementation.
 """
 import re
+import textwrap
 
-KEY = re.compile(r"^([A-Za-z_][\w-]*)\s*:(?:[ \t]+(.*?))?\s*$")
+KEY = re.compile(r"^([\"']?)([A-Za-z_][\w-]*)\1\s*:(?:[ \t]+(.*?))?\s*$")
 BLOCK = re.compile(r"^[|>][+-]?\d?$")
+NOT_TEXT = re.compile(r"[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?|0x[0-9a-fA-F]+|0o[0-7]+|true|True|TRUE|false|False|FALSE|null|Null|NULL|~")
 
 
 def parse(text):
@@ -23,7 +25,7 @@ def parse(text):
         issues.append({"sev": sev, "rule": rule, "line": line, "msg": msg})
 
     if text.startswith("\ufeff"):
-        add("error", "bom", 1, "file starts with a byte-order mark, so the first line is not exactly ---")
+        add("warn", "bom", 1, "file starts with a byte-order mark, so the first line is not exactly ---")
         text = text[1:]
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out = {"fm": None, "body": text, "body_start": 1, "multiline": multiline, "issues": issues}
@@ -41,6 +43,8 @@ def parse(text):
         return out
 
     fm, block, i = {}, lines[1:end], 0
+    if next((ln for ln in block if ln.strip()), "").startswith(" "):  # every line indented alike is fine
+        block = textwrap.dedent("\n".join(block)).split("\n")
     while i < len(block):
         ln, no = block[i], i + 2
         if not ln.strip() or ln.lstrip().startswith("#"):
@@ -60,18 +64,20 @@ def parse(text):
             add("error", "yaml-syntax", no, "not a 'key: value' line: %r" % ln[:60])
             i += 1
             continue
-        key, raw = m.group(1), (m.group(2) or "")
+        key, raw = m.group(2), (m.group(3) or "")
         if key in fm:
-            add("error", "yaml-duplicate-key", no, "key %r appears twice" % key)
+            add("warn", "yaml-duplicate-key", no, "key %r appears twice; the last one is used" % key)
+        # a list, or the bracket that closes one, may start in the first column
+        flush = r"-(\s|$)" if not raw or raw[0] == "#" else r"[\]}]\s*$" if raw[0] in "[{" else r"$"
         j, cont = i + 1, []
-        while j < len(block) and (not block[j].strip() or block[j][:1] in " \t"):
+        while j < len(block) and (not block[j].strip() or block[j][:1] in " \t" or re.match(flush, block[j])):
             cont.append((j + 2, block[j]))
             j += 1
         while cont and not cont[-1][1].strip():
             cont.pop()
         for cno, cl in cont:
             if "\t" in cl[: len(cl) - len(cl.lstrip())]:
-                add("error", "yaml-tab", cno, "tab used for indentation; YAML allows spaces only")
+                add("error" if BLOCK.match(raw) else "warn", "yaml-tab", cno, "tab used for indentation; YAML allows spaces only")
         fm[key] = _value(key, raw, cont, no, add, multiline)
         i = j
     out.update(fm=fm, body="\n".join(lines[end + 1:]), body_start=end + 2)
@@ -87,6 +93,8 @@ def _value(key, raw, cont, no, add, multiline):
             return None
         if texts[0].startswith("-"):  # block list; nested lines under an item are ignored
             return [_unquote(_strip_comment(t[1:].strip())) for t in texts if t.startswith("-")]
+        if key in ("name", "description"):
+            add("error", "yaml-not-text", no, "%s holds nested fields, not text, so the file is skipped" % key)
         return "\n".join(c for _, c in cont)  # nested map: kept raw
     if BLOCK.match(raw):
         multiline.add(key)
@@ -110,11 +118,11 @@ def _value(key, raw, cont, no, add, multiline):
         whole = " ".join([raw] + texts)
         close = "]" if raw[0] == "[" else "}"
         if close not in whole:
-            add("error", "yaml-unclosed-flow", no, "%s opens %s without a closing %s" % (key, raw[0], close))
+            add("warn", "yaml-unclosed-flow", no, "%s opens %s without a closing %s" % (key, raw[0], close))
             return raw
         if raw[0] == "{":
             return whole
-        return [_unquote(x.strip()) for x in whole[1: whole.index("]")].split(",") if x.strip()]
+        return [_unquote(x) for x in _split(whole[1: whole.rindex("]")])]
     if raw[0] in "@`%":
         add("warn", "yaml-reserved", no, "%s starts with %r, which strict YAML rejects; quote the value" % (key, raw[0]))
     elif raw[0] == "*":
@@ -128,9 +136,14 @@ def _value(key, raw, cont, no, add, multiline):
         multiline.add(key)
     stripped = _strip_comment(value)
     if stripped != value:
-        add("warn", "yaml-comment", no, "%s contains ' #', so YAML drops everything after it" % key)
+        if key == "description":  # elsewhere a comment is normal
+            add("warn", "yaml-comment", no, "%s contains ' #', so YAML drops everything after it" % key)
         value = stripped
-    if re.search(r":(\s|$)", value):
+    if key in ("name", "description") and NOT_TEXT.fullmatch(value):
+        add("error", "yaml-not-text", no, "%s %s is read as a number, true/false or empty, not text, so the file is skipped" % (key, value))
+    if texts and re.search(r":(\s|$)", value):
+        add("error", "yaml-colon", no, "%s spans several lines and has an unquoted ': ', so the file does not parse" % key)
+    elif re.search(r":(\s|$)", value):
         add("warn", "yaml-colon", no, "%s has an unquoted ': ', which strict YAML rejects (Claude Code 2.1 recovers; other tools may not)" % key)
     return value
 
@@ -169,4 +182,9 @@ def as_list(v):
         return []
     if isinstance(v, list):
         return [str(x).strip() for x in v if str(x).strip()]
-    return [x.strip() for x in str(v).split(",") if x.strip()]
+    return _split(str(v))
+
+
+def _split(s):
+    """Split at commas, but not inside brackets or quotes: 'Agent(a, b), Read' is two entries."""
+    return [x.strip() for x in re.findall(r"""(?:"[^"]*"|'[^']*'|\([^)]*\)|[^,])+""", s) if x.strip()]
