@@ -169,6 +169,26 @@ class BlockedTest(Tmp):
         self.assertEqual(unused(12, self.cwd + "-other"), [])
         self.assertEqual(unused(10, self.cwd), ["unused: no runs in 10 sessions"])
 
+    def test_overridden_copy_is_reported_only_if_it_differs(self):
+        text = "---\nname: twin\ndescription: Use after code changes to review the diff for bugs\n---\nOnly review. Return a list."
+        self.write("proj/.claude/agents/twin.md", text)
+        dirs = lint.default_dirs(self.cwd)
+        for extra, want in (("", []), ("\nNew rule.", ["shadowed-differs"])):
+            self.write("home/.claude/agents/twin.md", text + extra)
+            items = checkup.checkup(self.tmp, dirs=dirs)["items"]
+            self.assertEqual([i["what"].split(":")[0] for i in items], want)
+
+    def test_failures_older_than_the_agent_file_are_marked(self):
+        path = self.write("proj/.claude/agents/code-reviewer.md", "---\nname: code-reviewer\n"
+                          "description: Use after code changes to review the diff for bugs\n---\nOnly review. Return a list.")
+        dirs = lint.default_dirs(self.cwd)
+        for day, group in (("2026-11-01", "failing"), ("2026-12-20", "improve")):  # the fixture run is from 2026-12-01
+            t = trace.parse_ts(day).timestamp()
+            os.utime(path, (t, t))
+            items = checkup.checkup(TRANSCRIPTS, dirs=dirs)["items"]
+            got = {i["group"] for i in items if i["agent"] == "code-reviewer" and "launch-failed" in i["what"]}
+            self.assertEqual(got, {group})
+
     def test_disabled_plugins_are_ignored(self):
         for name in ("on", "off"):
             self.write("home/.claude/plugins/cache/shop/%s/1.0/agents/a.md" % name, "x")

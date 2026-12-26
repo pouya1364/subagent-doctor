@@ -76,6 +76,7 @@ FIX = {  # rule -> one-line fix (same text as references/lint-rules.md)
     "name-filename": "rename the file to <name>.md so it is easy to find (optional)",
     "duplicate-name": "rename one agent; only one of them loads",
     "shadowed": "rename one if you want both; otherwise this is expected",
+    "shadowed-differs": "copy the newer text into the file that wins, or delete or rename one of them",
     "missing-description": "add description: Use when ... (one line)",
     "description-multiline": "put the description on one line, in double quotes if it has ': ' or '#'",
     "description-length": "keep the description between 30 and 500 characters",
@@ -351,8 +352,12 @@ def cross_check(agents):
                 out.setdefault(a["path"], []).append({"sev": "error", "rule": "duplicate-name", "line": 0,
                     "msg": "name %r is also used by %s in the same folder; only one loads" % (name, winner["path"])})
             else:
-                out.setdefault(a["path"], []).append({"sev": "info", "rule": "shadowed", "line": 0,
-                    "msg": "%s agent %r is overridden by the %s one at %s" % (a["scope"], name, winner["scope"], winner["path"])})
+                same = all(a["parsed"][k] == winner["parsed"][k] for k in ("fm", "body"))
+                out.setdefault(a["path"], []).append({
+                    "sev": "info" if same else "warn", "rule": "shadowed" if same else "shadowed-differs", "line": 0,
+                    "msg": "%s agent %r is overridden here by the %s one at %s%s" % (
+                        a["scope"], name, winner["scope"], winner["path"],
+                        "" if same else ", and the two differ: edits to this copy have no effect here")})
     live = [a for a in agents if a["description"]]
     group = list(range(len(live)))  # agents with overlapping descriptions share a number
     bags = [words(a["description"]) for a in live]

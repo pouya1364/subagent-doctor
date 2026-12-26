@@ -85,9 +85,9 @@ def checkup(root, since=None, project=None, dirs=None):
             add("broken", label, "blocked: deny rule %s in %s" % blocked, "remove the rule if you want this agent back")
             continue
         used = any(x["type"] == a["name"] for x in runs)
-        old = not since or os.path.getmtime(a["path"]) < since.timestamp()
+        is_old = not since or os.path.getmtime(a["path"]) < since.timestamp()
         n = sessions_for(a, sessions)
-        if n >= MIN_SESSIONS and not used and old:
+        if n >= MIN_SESSIONS and not used and is_old:
             add("improve", label, "unused: no runs in %d sessions" % n,
                 "run why_not.py --agent %s, or delete the file if you no longer need it" % label, 0)
         n = preload_tokens(a)
@@ -100,11 +100,21 @@ def checkup(root, since=None, project=None, dirs=None):
         add("improve", "all agents", "description-budget: descriptions total about %d tokens; Claude Code warns above %d"
             % (tokens, lint.DESCRIPTION_BUDGET), lint.FIX["description-budget"])
 
-    grouped = {}
+    changed = {}  # the file in use -> when it was last changed
+    for a in agents:
+        if a["name"]:
+            changed.setdefault(a["name"], os.path.getmtime(a["path"]))
+    grouped, old = {}, {}
     for r in runs:
+        ts = trace.parse_ts(r["ts"])
+        before = ts and ts.timestamp() < changed.get(r["type"], 0)
         for x in r["problems"]:
             if x["sev"] != "info":
-                grouped.setdefault((r["type"], x["rule"]), []).append(x)
+                (old if before else grouped).setdefault((r["type"], x["rule"]), []).append(x)
+    for (name, rule), xs in old.items():
+        if (name, rule) not in grouped:
+            add("improve", name, "%s in %d run(s), all before its file last changed, so it may already be fixed"
+                % (rule, len(xs)), "run it again to see whether this still happens", 0)
     for (name, rule), xs in grouped.items():
         total = sum(r["type"] == name for r in runs)
         add("failing", name, "%s in %d of %d runs, e.g. %s" % (rule, len(xs), total, xs[-1]["msg"]), xs[0]["fix"],
