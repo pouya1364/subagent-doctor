@@ -54,14 +54,10 @@ def preload_tokens(agent):
     return n
 
 
-def could_use(agent, cwd):
-    """Could a session in cwd use this agent? A project agent only exists inside its own project."""
-    # ponytail: a user agent overridden in another project still counts that project's runs
-    d = os.path.abspath(agent["dir"])
-    if agent["scope"] == "user" or not d.endswith(os.path.join(".claude", "agents")):
-        return True
-    root = os.path.dirname(os.path.dirname(d))
-    return bool(cwd) and (cwd == root or cwd.startswith(root + os.sep))
+def created(path):
+    """When the file was made, or last changed where the system does not record that."""
+    st = os.stat(path)
+    return getattr(st, "st_birthtime", st.st_mtime)
 
 
 def checkup(root, since=None, project=None, dirs=None):
@@ -70,11 +66,11 @@ def checkup(root, since=None, project=None, dirs=None):
     agents, results = lint.lint(own, None if dirs else os.getcwd())
     runs, sessions = trace.collect(root, since, project)
     in_use = {}  # name -> the file that wins
-    for a in agents:
+    for a, r in sorted(zip(agents, results), key=lambda x: lint.is_skipped(x[1]["findings"])):
         if a["name"]:
             in_use.setdefault(a["name"], a)
     # another project's agent is a different agent, even if it has the same name
-    runs = [r for r in runs if (could_use(in_use[r["type"]], r["cwd"]) if r["type"] in in_use else
+    runs = [r for r in runs if (lint.could_use(in_use[r["type"]], r["cwd"]) if r["type"] in in_use else
                                 dirs or r["type"] in lint.BUILT_IN or ":" in r["type"])]
     items = []
 
@@ -97,7 +93,8 @@ def checkup(root, since=None, project=None, dirs=None):
             continue
         used = any(x["type"] == a["name"] for x in runs)
         is_old = not since or os.path.getmtime(a["path"]) < since.timestamp()
-        n = sum(could_use(a, s["cwd"]) for s in sessions)
+        born = created(a["path"])  # sessions that ended before then could not use it
+        n = sum(lint.could_use(a, s["cwd"]) and os.path.getmtime(s["path"]) >= born for s in sessions)
         if n >= MIN_SESSIONS and not used and is_old:
             add("improve", label, "unused: no runs in %d sessions" % n,
                 "run why_not.py --agent %s, or delete the file if you no longer need it" % label, 0)
@@ -127,7 +124,7 @@ def checkup(root, since=None, project=None, dirs=None):
         total = sum(r["type"] == name for r in runs)
         add("failing", name, "%s in %d of %d runs, e.g. %s" % (rule, len(xs), total, xs[-1]["msg"]), xs[0]["fix"],
             len(xs) * (3 if xs[0]["sev"] == "error" else 1))
-    for name, alias, usd in cheaper_model(runs, trace.load_prices()):
+    for name, alias, usd in cheaper_model([r for r in runs if r["type"] in in_use], trace.load_prices()):
         add("save", name, "model: it only read files or pages; about $%.2f less on %s in this range" % (usd, alias),
             "try model: %s and compare the results before keeping it" % alias, usd)
     items.sort(key=lambda i: (ORDER.index(i["group"]), -i["weight"]))
@@ -136,7 +133,9 @@ def checkup(root, since=None, project=None, dirs=None):
 
 def render(r):
     lines = ["Checked %(agents)d agent file(s) and %(runs)d run(s) in %(sessions)d session(s)." % r]
-    if not r["items"]:
+    if not r["agents"]:
+        lines.append("No agent files found. Run this inside a project that has them, or pass --dirs.")
+    elif not r["items"]:
         lines.append("Nothing to fix.")
     for n, i in enumerate(r["items"], 1):
         lines.append("%2d. %-8s %s: %s\n    fix: %s" % (n, i["group"].upper(), i["agent"], i["what"], i["fix"]))
@@ -148,13 +147,12 @@ def render(r):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Check all your agents and list fixes, worst first (read-only).")
     ap.add_argument("--root", default=os.path.join(os.path.expanduser("~"), ".claude", "projects"))
-    ap.add_argument("--since", default="30d", help="e.g. 30d, 12h, 2026-11-01; 'all' for everything")
+    ap.add_argument("--since", type=trace.since_arg, default="30d", help="e.g. 30d, 12h, 2026-11-01; 'all' for everything")
     ap.add_argument("--project", help="only project folders whose name contains this text")
     ap.add_argument("--dirs", nargs="+", help="agents folders to check (default: project and user agents folders)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
-    since = None if args.since == "all" else trace.parse_since(args.since)
-    r = checkup(args.root, since, args.project, [("custom", d) for d in args.dirs] if args.dirs else None)
+    r = checkup(args.root, args.since, args.project, [("custom", d) for d in args.dirs] if args.dirs else None)
     print(json.dumps(r, indent=2) if args.json else render(r))
     return 1 if any(i["group"] == "broken" for i in r["items"]) else 0
 

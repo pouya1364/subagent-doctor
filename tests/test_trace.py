@@ -1,3 +1,6 @@
+import argparse
+import json
+import tempfile
 import contextlib
 import io
 import os
@@ -68,6 +71,57 @@ class TraceTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("| code-reviewer | 2 | 1 | 1 |", out.getvalue())
         self.assertIn("estimate", out.getvalue())
+
+
+class RobustTest(unittest.TestCase):
+    def test_loaded_agents_follow_the_changes(self):
+        def delta(add, gone=(), first=False):
+            return {"type": "attachment", "attachment": {"type": "agent_listing_delta", "addedTypes": list(add), "removedTypes": list(gone), "isInitial": first}}
+        quote = {"type": "user", "message": {"content": trace.AGENT_LIST + "\n\nfrom a file"}}
+        lines = [delta(["a", "shop:x:b"], first=True), delta(["c"]), quote, delta([], ["a"])]
+        self.assertEqual(trace.loaded_agents(lines), {"shop:x:b", "c"})
+        self.assertIsNone(trace.loaded_agents([quote]))
+        self.assertTrue(trace.is_listed("shop:b", {"shop:x:b"}))
+        self.assertFalse(trace.is_listed("b", {"shop:x:b"}))
+
+    def test_a_changed_format_does_not_crash_the_report(self):
+        rows = [{"type": "user", "cwd": "/p", "timestamp": "2026-12-01T10:00:00Z", "origin": {"kind": "human"}, "message": {"content": "do it"}},
+                {"type": "assistant", "timestamp": "2026-12-01T10:00:01Z", "message": {
+                    "id": "m", "model": "claude-opus-5-6", "usage": {"input_tokens": 3, "cache_creation": {"ephemeral_1h_input_tokens": 1}},
+                    "content": [{"type": "tool_use", "id": "t1", "name": "Agent", "input": {"subagent_type": "a", "prompt": "p", "description": "d"}}]}},
+                {"type": "user", "timestamp": "2026-12-01T10:00:02Z",
+                 "toolUseResult": {"status": "completed", "agentId": "x", "usage": {"input_tokens": 1}, "toolsUsed": ["Read"], "totalDurationMs": 5},
+                 "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": [{"type": "text", "text": "z"}]}]}}]
+
+        def spots(o):
+            for k in (list(o) if isinstance(o, dict) else range(len(o)) if isinstance(o, list) else []):
+                yield o, k
+                yield from spots(o[k])
+        files = {"s.jsonl": rows, "s/subagents/agent-x.jsonl": rows, "s/subagents/agent-x.meta.json": [{"toolUseId": "t1", "agentType": "a"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "p", "s", "subagents"))
+
+            def write(name, data):
+                with open(os.path.join(tmp, "p", name), "w") as fh:
+                    fh.write("\n".join(map(json.dumps, data)))
+            for name, good in files.items():
+                write(name, good)
+            for name, good in files.items():
+                for junk in (None, 1, "x", [1], {"a": 1}):
+                    for n in range(len(list(spots(good)))):
+                        bad = json.loads(json.dumps(good))
+                        spot, k = list(spots(bad))[n]
+                        spot[k] = junk
+                        write(name, bad)
+                        runs, _ = trace.collect(tmp)
+                        trace.render(trace.summarize(runs), {}, 1)
+                write(name, good)
+
+    def test_a_mistyped_range_is_refused(self):
+        self.assertIsNone(trace.since_arg("all"))
+        self.assertTrue(trace.since_arg("30d") and trace.since_arg("2026-11-01"))
+        with self.assertRaises(argparse.ArgumentTypeError):
+            trace.since_arg("2w")
 
 
 if __name__ == "__main__":

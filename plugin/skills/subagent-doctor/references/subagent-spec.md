@@ -11,11 +11,16 @@ Unrecognized fields are silently ignored.
 
 A file is **skipped** when it has no `name` (treated as documentation), a
 `name` starting with `-`, containing `:` or longer than 256 characters, no
-`description`, or YAML that does not parse.
+`description`, or YAML that does not parse. A `name` or `description` that YAML
+reads as a number, true, false or null also counts as absent. A skipped file
+overrides nothing: the next file with that name loads instead.
 
 Observed: Claude Code 2.1 loaded a file whose description held an unquoted
 `: ` (strict YAML rejects it) with the full description intact. Such
-value-quoting issues are therefore warnings, not errors.
+value-quoting issues are therefore warnings, not errors. Version 2.1.348 also
+loaded files with a byte-order mark, a repeated key (the last one counts), an
+unclosed square bracket, tabs before list items, and list items that start in
+the first column.
 
 ## Fields
 
@@ -23,7 +28,7 @@ value-quoting issues are therefore warnings, not errors.
 |---|---|
 | `name` | unique, at most 256 chars, no `:`, not starting with `-`. Filename need not match. |
 | `description` | when Claude should delegate to it |
-| `tools` | comma-separated string or YAML list; omitted = inherit all tools available to subagents. If none resolves, the agent usually fails to launch. |
+| `tools` | comma-separated string or YAML list; omitted or empty = inherit all tools available to subagents. If none resolves, the agent usually fails to launch. |
 | `disallowedTools` | same format; removed from the inherited or listed set |
 | `model` | `sonnet`, `opus`, `haiku`, `fable`, `inherit`, or a full model ID |
 | `maxTurns` | integer |

@@ -70,6 +70,7 @@ FIX = {  # rule -> one-line fix (same text as references/lint-rules.md)
     "yaml-unclosed-quote": "close the quote, or remove it",
     "yaml-after-quote": "move the text inside the quotes",
     "yaml-unclosed-flow": "close the bracket, or write the list as 'a, b'",
+    "yaml-not-text": "wrap the value in double quotes, or use a real word",
     "yaml-reserved": "wrap the whole value in double quotes",
     "yaml-anchor-tag": "wrap the whole value in double quotes",
     "yaml-comment": "wrap the whole value in double quotes so # is kept",
@@ -97,6 +98,7 @@ FIX = {  # rule -> one-line fix (same text as references/lint-rules.md)
     "unknown-field": "fix the spelling; unknown fields are silently ignored",
     "unknown-tool": "use a name from the tools list, or mcp__<server>__<tool>",
     "legacy-tool": "use the current tool name",
+    "empty-tools": "remove tools: if you want all tools, or list the ones it needs",
     "no-valid-tools": "list at least one real tool, or remove tools: to inherit all",
     "tool-unavailable": "remove it; subagents never get this tool",
     "tool-foreground-only": "ask Claude to wait for the subagent when it needs this tool, or remove it",
@@ -211,6 +213,8 @@ def load(dirs):
     agents = []
     for rank, (scope, d) in enumerate(dirs):
         for path in sorted(glob.glob(os.path.join(d, "**", "*.md"), recursive=True)):
+            if os.path.isdir(path):
+                continue
             try:
                 with open(path, encoding="utf-8", errors="replace") as fh:
                     parsed = fmparse.parse(fh.read())
@@ -218,6 +222,8 @@ def load(dirs):
                 parsed = {"fm": None, "body": "", "multiline": set(), "issues": [
                     {"sev": "error", "rule": "no-frontmatter", "line": 0, "msg": "cannot read: %s" % e}]}
             fm = parsed["fm"] or {}
+            if not fm.get("name") and os.path.basename(path).lower() == "readme.md":
+                continue  # notes, not an agent
             name = fm.get("name") if isinstance(fm.get("name"), str) else None
             if name and scope.startswith("plugin:"):
                 name = scope.split(":", 1)[1] + ":" + name
@@ -243,7 +249,7 @@ def strays(dirs, cwd=None):
     bases |= set(config_dirs(cwd)) if cwd else set()
     found = [(p, "wrong-folder", "it is in the folder %r, which is not read" % n) for b in sorted(bases)
              for n in NEAR_FOLDERS for p in sorted(glob.glob(os.path.join(b, n, "**", "*.md"), recursive=True))]
-    found += [(p, "wrong-extension", "only files ending in .md are read") for d in own for ext in ("txt", "markdown", "mdx", "yaml", "yml")
+    found += [(p, "wrong-extension", "only files ending in .md are read") for d in own for ext in ("MD", "txt", "markdown", "mdx", "yaml", "yml")
               for p in sorted(glob.glob(os.path.join(d, "**", "*." + ext), recursive=True))]
     out = []
     for path, rule, msg in found:
@@ -263,6 +269,16 @@ def skill_exists(name, agent):
     plugins = os.path.join(home(), ".claude", "plugins")
     return any(glob.glob(os.path.join(plugins, *parts, "skills", glob.escape(last), "SKILL.md"))
                for parts in (("cache", "*", "*", "*"), ("synced", "*", "*")))
+
+
+def could_use(agent, cwd):
+    """Could a session in cwd use this agent? A project agent only exists inside its own project."""
+    # ponytail: a user agent overridden in another project still counts that project's runs
+    d = os.path.abspath(agent["dir"])
+    if agent["scope"] == "user" or not d.endswith(os.path.join(".claude", "agents")):
+        return True
+    root = os.path.dirname(os.path.dirname(d))
+    return bool(cwd) and (cwd == root or cwd.startswith(root + os.sep))
 
 
 def _desc(fm):
@@ -345,6 +361,8 @@ def check(agent):
             add("warn", "plugin-ignored", "plugin agents ignore %r" % k)
 
     tools = fmparse.as_list(fm.get("tools"))
+    if "tools" in fm and not tools:
+        add("warn", "empty-tools", "tools: is empty, which gives the agent every tool, not none")
     if "tools" in fm and fm["tools"] not in (None, ""):
         valid = 0
         for t in tools:
@@ -361,7 +379,7 @@ def check(agent):
             else:
                 close = difflib.get_close_matches(base, TOOLS, n=1)
                 add("warn", "unknown-tool", "unknown tool %r%s" % (base, " (did you mean %r?)" % close[0] if close else ""))
-        if not valid:
+        if not valid and tools:
             add("error", "no-valid-tools", "no entry in tools: is a real tool, so the agent usually fails to launch")
     for t in fmparse.as_list(fm.get("disallowedTools")):
         base = t.split("(", 1)[0].strip()
@@ -380,13 +398,14 @@ def check(agent):
                 "is skipped without a message (bundled skills cannot be checked)" % s)
 
     model = fm.get("model")
-    if model is not None and not (isinstance(model, str) and (model in MODELS or re.fullmatch(r"claude-[a-z0-9.-]+", model))):
+    if model is not None and not (isinstance(model, str) and (
+            re.sub(r"\[1m\]$", "", model) in MODELS or re.search(r"(^|[./])claude-[a-z0-9]|^arn:", model))):
         add("warn", "bad-model", "model %r is not a known alias or claude-... ID" % (model,))
     color = fm.get("color")
-    if color is not None and color not in COLORS:
+    if color is not None and str(color) not in COLORS:
         add("warn", "bad-color", "color %r is not supported" % (color,))
     for k, allowed in ENUMS.items():
-        if fm.get(k) is not None and fm[k] not in allowed:
+        if fm.get(k) is not None and str(fm[k]) not in allowed:
             add("warn", "bad-value", "%s %r is not one of: %s" % (k, fm[k], ", ".join(sorted(allowed))))
 
     for k, low in (("maxTurns", 1), ("autoCompactWindow", 100000)):
@@ -416,7 +435,7 @@ def check(agent):
 
 
 def cross_check(agents):
-    """Findings that need every agent: duplicate names, shadowing, similar descriptions -> {path: [...]}"""
+    """Findings that need every agent that loads: duplicate names, shadowing, similar descriptions -> {path: [...]}"""
     out = {}
     by_name = {}
     for a in agents:
@@ -459,14 +478,21 @@ def cross_check(agents):
 def lint(dirs, cwd=None):
     """-> (agents, results). Results start with one per agent, in order; files that never load follow."""
     agents = load(dirs)
-    extra = cross_check(agents)
+    found = [check(a) for a in agents]
+    # a file that is skipped overrides nothing: the next copy loads instead
+    extra = cross_check([a for a, fs in zip(agents, found) if not is_skipped(fs)])
     results = [{"path": a["path"], "scope": a["scope"], "name": a["name"],
-                "findings": check(a) + extra.get(a["path"], [])} for a in agents] + strays(dirs, cwd)
+                "findings": fs + extra.get(a["path"], [])} for a, fs in zip(agents, found)] + strays(dirs, cwd)
     for r in results:
         for x in r["findings"]:
             x["fix"] = FIX.get(x["rule"], "")
             x["msg"] = redact(x["msg"])
     return agents, results
+
+
+def is_skipped(findings):
+    """Is the file not loaded at all? An agent without a valid tool loads, and fails when it starts."""
+    return any(x["sev"] == "error" and x["rule"] != "no-valid-tools" for x in findings)
 
 
 def has_errors(result):

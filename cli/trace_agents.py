@@ -28,6 +28,31 @@ LONG = "@long"
 AGENT_LIST = "Available agent types for the Agent tool:"
 
 
+NUM = (int, float)
+TYPES = {"message": dict, "origin": dict, "usage": dict, "cache_creation": dict, "attachment": dict, "timestamp": str,
+         "cwd": str, "id": str, "uuid": str, "tool_use_id": str, "name": str, "model": str, "text": str, "resolvedModel": str,
+         "toolsUsed": list, "totalTokens": NUM, "totalDurationMs": NUM, "input_tokens": NUM, "output_tokens": NUM,
+         "cache_creation_input_tokens": NUM, "cache_read_input_tokens": NUM, "ephemeral_1h_input_tokens": NUM,
+         "agentType": str, "description": str, "toolUseId": str, "subagent_type": str, "prompt": str}
+
+
+def _clean(o):
+    """Drop fields of an unexpected type: the format is undocumented, and a change must not stop the report."""
+    if not isinstance(o, dict):
+        return {}
+    o = {k: v for k, v in o.items() if k not in TYPES or isinstance(v, TYPES[k])}
+    for k in ("message", "usage", "cache_creation"):
+        if k in o:
+            o[k] = _clean(o[k])
+    if isinstance(o.get("content"), list):
+        o["content"] = [_clean(b) for b in o["content"] if isinstance(b, dict)]
+    if isinstance(o.get("toolUseResult"), dict):
+        o["toolUseResult"] = _clean(o["toolUseResult"])
+    if o.get("type") == "tool_use" and o.get("name") in ("Agent", "Task"):
+        o["input"] = _clean(o.get("input"))
+    return o
+
+
 def iter_jsonl(path):
     """Yield dicts; skip blank, broken or non-object lines. Never raises on content."""
     try:
@@ -38,7 +63,7 @@ def iter_jsonl(path):
                 except ValueError:
                     continue
                 if isinstance(d, dict):
-                    yield d
+                    yield _clean(d)
     except OSError:
         return
 
@@ -53,6 +78,16 @@ def parse_since(s):
         n = int(m.group(1))
         return now - (dt.timedelta(days=n) if m.group(2) == "d" else dt.timedelta(hours=n))
     return parse_ts(s if "T" in s else s + "T00:00:00Z")
+
+
+def since_arg(s):
+    """The --since option: a mistyped range must not quietly mean everything."""
+    if s == "all":
+        return None
+    d = parse_since(s)
+    if not d:
+        raise argparse.ArgumentTypeError("%r is not a range; use 30d, 12h, 2026-11-01 or all" % s)
+    return d
 
 
 def parse_ts(s):
@@ -113,14 +148,26 @@ def _text(content):
 
 
 def loaded_agents(lines):
-    """Names in the last 'Available agent types' list the session recorded, or None if none was recorded."""
-    found = None
+    """Names of the agents the session had at its end, or None if none were recorded."""
+    found, listed = None, None
     for d in lines:
-        for s in _strings(d):
-            if AGENT_LIST in s:
-                block = s.split(AGENT_LIST, 1)[1].split("\n\n", 1)[0]
-                found = set(re.findall(r"^- ([^\s:][^:\n]*?): ", block, re.M))
-    return found
+        a = d.get("attachment") or {}
+        if a.get("type") == "agent_listing_delta":  # a full list first, then only what changed
+            add, gone = ({str(n) for n in a.get(k) or []} if isinstance(a.get(k), list) else set() for k in ("addedTypes", "removedTypes"))
+            found = (set() if a.get("isInitial") or found is None else found) - gone | add
+        elif d.get("isMeta"):  # older transcripts; other lines may only quote such a list
+            for s in _strings(d):
+                if AGENT_LIST in s:
+                    block = s.split(AGENT_LIST, 1)[1].split("\n\n", 1)[0]
+                    listed = set(re.findall(r"^- (\S[^\n]*?): ", block, re.M)) or listed
+    return listed if found is None else found
+
+
+def is_listed(name, loaded):
+    """Plugin agents are listed as plugin:folder:name when they sit in a subfolder."""
+    parts = name.split(":")
+    return name in loaded or len(parts) > 1 and any(
+        (n.split(":")[0], n.split(":")[-1]) == (parts[0], parts[-1]) for n in loaded)
 
 
 def _strings(o):
@@ -197,7 +244,7 @@ def load_subagent(path):
     meta = {}
     try:
         with open(path[:-6] + ".meta.json", encoding="utf-8") as fh:
-            meta = json.load(fh)
+            meta = _clean(json.load(fh))
     except (OSError, ValueError):
         pass
     seen, tokens, by_model, tools, ts, model = set(), Counter(), defaultdict(Counter), Counter(), [], None
@@ -291,6 +338,8 @@ def collect(root, since=None, project=None, agent=None):
     for proj, path in session_files(root, project, since):
         s = load_session(path, proj)
         s["path"], s["project"] = path, proj
+        if since:  # a long session can start before the range
+            s["prompts"] = [p for p in s["prompts"] if (parse_ts(p["ts"]) or since) >= since]
         sessions.append(s)
         subs = {}
         for sp in glob.glob(os.path.join(path[:-6], "subagents", "agent-*.jsonl")):
@@ -433,7 +482,7 @@ def render(summary, missed, n_sessions):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Report subagent usage from local transcripts (read-only).")
     ap.add_argument("--root", default=os.path.join(os.path.expanduser("~"), ".claude", "projects"))
-    ap.add_argument("--since", default="30d", help="e.g. 30d, 12h, 2026-11-01; 'all' for everything")
+    ap.add_argument("--since", type=since_arg, default="30d", help="e.g. 30d, 12h, 2026-11-01; 'all' for everything")
     ap.add_argument("--project", help="only project folders whose name contains this text")
     ap.add_argument("--agent", help="only this subagent type")
     ap.add_argument("--threshold", type=float, default=0.2, help="description match needed to count a miss")
@@ -442,8 +491,7 @@ def main(argv=None):
     if not os.path.isdir(args.root):
         print("No transcripts folder at %s." % args.root, file=sys.stderr)
         return 2
-    since = None if args.since == "all" else parse_since(args.since)
-    runs, sessions = collect(args.root, since, args.project, args.agent)
+    runs, sessions = collect(args.root, args.since, args.project, args.agent)
     summary = summarize(runs)
     missed = misses(sessions, args.threshold, agent=args.agent)
     if args.json:

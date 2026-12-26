@@ -169,6 +169,37 @@ class BlockedTest(Tmp):
         self.assertEqual(unused(12, self.cwd + "-other"), [])
         self.assertEqual(unused(10, self.cwd), ["unused: no runs in 10 sessions"])
 
+    def test_sessions_from_before_the_agent_existed_do_not_count(self):
+        self.one()
+        for i in range(12):
+            os.utime(self.write("logs/p/s%d.jsonl" % i, {"type": "user", "cwd": self.cwd}), (1000, 1000))
+        items = checkup.checkup(os.path.join(self.tmp, "logs"), dirs=lint.default_dirs(self.cwd))["items"]
+        self.assertEqual(items, [])
+
+    def test_a_skipped_copy_overrides_nothing(self):
+        text = "---\nname: twin\n%s---\nOnly review. Return a list."
+        near = self.write("proj/.claude/agents/twin.md", text % "")  # no description
+        far = self.write("home/.claude/agents/twin.md", text % "description: Use after code changes to review the diff for bugs\n")
+        items = checkup.checkup(self.tmp, dirs=lint.default_dirs(self.cwd))["items"]
+        self.assertEqual([(i["group"], i["what"].split(":")[0]) for i in items], [("broken", "missing-description")])
+        r = why_not.diagnose("twin", root=self.tmp, dirs=lint.default_dirs(self.cwd))
+        self.assertEqual((r["verdict"], r["file"]), ("never-chosen", far))
+        self.assertIn(near, r["note"])
+
+    def test_why_not_finds_a_file_that_is_never_read(self):
+        self.write("proj/.claude/agent/solo.md", "---\nname: solo\ndescription: Use when needed\n---\nx")
+        with mock.patch("os.getcwd", return_value=self.cwd):
+            r = why_not.diagnose("solo", root=self.tmp)
+        self.assertEqual(r["verdict"], "not-loading")
+        self.assertIn("wrong-folder", r["fix"][0])
+
+    def test_readme_is_not_an_agent(self):
+        self.write("proj/.claude/agents/README.md", "# Our agents")
+        self.assertEqual(self.one(), set())
+
+    def test_no_agents_is_not_a_clean_result(self):
+        self.assertIn("No agent files found", checkup.render({"agents": 0, "runs": 0, "sessions": 0, "items": []}))
+
     def test_overridden_copy_is_reported_only_if_it_differs(self):
         text = "---\nname: twin\ndescription: Use after code changes to review the diff for bugs\n---\nOnly review. Return a list."
         self.write("proj/.claude/agents/twin.md", text)
@@ -210,6 +241,8 @@ class BlockedTest(Tmp):
                 ("tools: Read\ndisallowedTools: Read\nmemory: user\n", "", set()),
                 ("disallowedTools: Bash(git push *)\n", "", {"disallowed-specifier"}),
                 ("disallowedTools: Bash, Agent(helper)\n", "", set()),
+                ("tools: []\n", "", {"empty-tools"}), ("tools:\n", "", {"empty-tools"}),
+                ("model: sonnet # fast\n", "", set()), ("model: us.anthropic.claude-opus-5-6-v1:0\n", "", set()), ("model: gpt\n", "", {"bad-model"}),
                 ("maxTurns: many\n", "", {"bad-value"}), ("maxTurns: 0\n", "", {"bad-value"}), ("maxTurns: 20\n", "", set()),
                 ("skills: patterns\n", "", {"missing-skill"}),
                 ("tools: Read\n", load, {"skill-without-tool"}),
